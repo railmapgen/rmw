@@ -5,7 +5,7 @@ import {
     type Feature,
     type FeatureKind,
     type Project,
-} from '../src/core/model';
+} from '../../core/model';
 
 /** Small interoperability fixture: adjacent tiles, crossing road/text, polygon hole. */
 export function exampleProject(): Project {

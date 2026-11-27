@@ -13,7 +13,7 @@ Chromium at 1440×1000 confirmed that one expansion changes the visible count fr
 - `npm run build`: strict TypeScript checking and production Vite build pass; output is `dist/`.
 - `npm test`: 163 tests across 13 files pass. Covers editable package roundtrips, the independent RMP binary parser, malformed ZIP/SVG rejection, distance-aware automatic Bézier geometry, pure drawing versus Select-mode editing, mouse/touch pointer gestures, layer migrations, IndexedDB rollback/conflicts, StrictMode history/save races, RMT panels, same-group classification changes, per-layer miniatures and five-language coverage.
 - Prettier check passes using the upstream four-space configuration.
-- The two-tile `.rmpmap` independently validates with no errors or warnings. Both the source copy and `public/examples/` contain the package, standalone HTML preview and JSON report.
+- The two-tile `.rmpmap` independently validates with no errors or warnings. `public/examples/` contains the package, standalone HTML preview and JSON report.
 
 Automatic-curve regressions cover uneven spacing, shared tangent direction, independently scaled incoming/outgoing handles, duplicate and near-coincident nodes, reversals, manual-vector preservation and stable earlier segments when appending. A 1000-unit segment followed by a 10-unit right-angle continuation stays within 2 units of that short segment's chord (measured maximum approximately 1.35), avoiding the former oversized bend.
 

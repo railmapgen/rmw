@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { BlobReader, BlobWriter, Uint8ArrayReader, Uint8ArrayWriter, ZipReader, ZipWriter } from '@zip.js/zip.js';
 import { describe, expect, it } from 'vitest';
-import { exampleProject } from '../../scripts/example-project';
+import { exampleProject } from './__fixtures__/example-project';
 import { LAYER_CATEGORIES, SEMANTIC_CATEGORIES, createProject, legacyCategoryOf, type Project } from '../core/model';
 import { generateTileSvg } from '../render/svg';
 import {

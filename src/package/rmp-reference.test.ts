@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { BlobReader, Uint8ArrayWriter, ZipReader } from '@zip.js/zip.js';
 import { expect, it } from 'vitest';
-import { exampleProject } from '../../scripts/example-project';
+import { exampleProject } from './__fixtures__/example-project';
 import { hasAvailableTile, parseAvailability, parseBundle } from './__fixtures__/rmp-tile-format';
 import { exportPackage } from './index';
 

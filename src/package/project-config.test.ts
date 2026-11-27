@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { exampleProject } from '../../scripts/example-project';
+import { exampleProject } from './__fixtures__/example-project';
 import { exportProjectConfig, importProjectConfig } from './project-config';
 import { curveSegments, moveCurveControl } from '../core/geometry';
 

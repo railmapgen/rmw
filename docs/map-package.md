@@ -58,10 +58,10 @@ ZIP entries use STORE or DEFLATE, UTF-8 JSON/SVG without BOM, unique safe relati
 
 ```sh
 npx tsx scripts/generate-example.ts
-npx tsx scripts/validate-package.ts examples/two-tiles.rmw
-npx tsx scripts/validate-package.ts examples/two-tiles.rmpmap
+npx tsx scripts/validate-package.ts public/examples/two-tiles.rmw
+npx tsx scripts/validate-package.ts public/examples/two-tiles.rmpmap
 ```
 
-The example has two adjacent tiles, a Chinese multiline boundary label, a crossing cubic road, a polygon with a hole, and a crossing building. Generation writes both export formats, a standalone HTML preview and a JSON validation report. Validation prints JSON and exits with code 0 for valid packages, 1 for invalid packages, or 2 when no path is provided.
+The example has two adjacent tiles, a Chinese multiline boundary label, a crossing cubic road, a polygon with a hole, and a crossing building. The fixture project lives in `src/package/__fixtures__/example-project.ts` and is shared with the package tests. Generation writes both export formats, a standalone HTML preview and a JSON validation report to `public/examples/` (pass a directory argument to write elsewhere). Validation prints JSON and exits with code 0 for valid packages, 1 for invalid packages, or 2 when no path is provided.
 
 RMP binary formats and semantic rendering conventions originate from [railmapgen/rmp](https://github.com/railmapgen/rmp), licensed GPL-3.0-only.
