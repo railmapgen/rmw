@@ -1,0 +1,11 @@
+{
+  "valid": true,
+  "errors": [],
+  "warnings": [
+    "This package has no editable RMW source; it opens as a read-only preview."
+  ],
+  "tileCount": 2,
+  "bundleCount": 1,
+  "editable": false,
+  "name": "双瓦片示例 · Two-tile world"
+}

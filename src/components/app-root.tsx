@@ -1,0 +1,906 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ActionIcon, Button, Menu, useMantineColorScheme } from '@mantine/core';
+import { RMWindow, RMPage, RMPageBody } from '@railmapgen/mantine-components';
+import WindowHeader from './window-header';
+import {
+    FiArrowUpRight,
+    FiCheck,
+    FiChevronDown,
+    FiCircle,
+    FiDownload,
+    FiEdit3,
+    FiFolder,
+    FiGrid,
+    FiHelpCircle,
+    FiLayers,
+    FiMap,
+    FiMaximize,
+    FiMinus,
+    FiMoreHorizontal,
+    FiMousePointer,
+    FiMove,
+    FiPlus,
+    FiRotateCcw,
+    FiRotateCw,
+    FiSettings,
+    FiType,
+    FiUpload,
+    FiX,
+} from 'react-icons/fi';
+import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
+import {
+    drawingStyle,
+    editableSelectionIds,
+    preferredDrawingLayer,
+    projectExportName,
+    type DrawingStyle,
+} from '../core/app-root';
+import { resolveLanguage } from '../i18n';
+import { db, useEditor } from '../use-editor';
+import { buildPackage, download } from '../package-client';
+import { exportProjectConfig, importProjectConfig } from '../package/project-config';
+import { prepareRmpTransfer } from '../bridge/map-transfer';
+import { useRmwMapExporter } from '../bridge/use-map-exporter';
+import { MapCanvas, type CanvasActions } from './map-canvas';
+import { AppContextToolbar } from './app-context-toolbar';
+import { AppDialogs, type AppDialog } from './app-dialogs';
+import LayerPanel from './layer-panel';
+import PropertiesPanel from './properties-panel';
+import { PREVIEW_STYLE_CSS } from '../render/svg';
+import type { SelectionMode } from '../core/selection';
+import rmgRuntime from '@railmapgen/rmg-runtime';
+
+const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
+    { id: 'select', icon: FiMousePointer, key: 'F' },
+    { id: 'pan', icon: FiMove, key: 'G' },
+    { id: 'road', icon: FiEdit3, key: '1' },
+    { id: 'rail', icon: FiGrid, key: '2' },
+    { id: 'river', icon: FiMoreHorizontal, key: '3' },
+    { id: 'terrain', icon: FiMap, key: '4' },
+    { id: 'building', icon: FiGrid, key: '5' },
+    { id: 'text', icon: FiType, key: '6' },
+];
+type Preview = { name: string; tiles: { tile: { x: number; y: number }; svg: string }[] };
+const drawingStyleKey = (tool: CategoryId) => `drawingStyle.${tool}`;
+
+export default function App() {
+    const { setColorScheme } = useMantineColorScheme();
+    const editor = useEditor(),
+        { project, commit, transient } = editor;
+    const { t, i18n } = useTranslation();
+    const [tool, setTool] = useState<Tool>('select');
+    const [drawingStyles, setDrawingStyles] = useState<Partial<Record<CategoryId, Partial<DrawingStyle>>>>({});
+    const [resumedStyle, setResumedStyle] = useState<Pick<DrawingStyle, 'kind' | 'mode'> | null>(null);
+    const drawingTool = tool === 'select' || tool === 'pan' ? null : tool;
+    const { kind, mode, buildingMode, populationDensity, buildingSize, brushSize, brushDensity } = {
+        ...drawingStyle(drawingTool ?? 'road', drawingTool ? drawingStyles[drawingTool] : undefined),
+        ...resumedStyle,
+    };
+    const [snapEnabled, setSnapEnabled] = useState(true);
+    const savedStyles = useRef(new Map<CategoryId, Promise<DrawingStyle>>());
+    const loadDrawingStyle = useCallback((category: CategoryId) => {
+        const pending = savedStyles.current.get(category);
+        if (pending) return pending;
+        const loaded = db.getSetting<Partial<DrawingStyle>>(drawingStyleKey(category)).then(
+            value => drawingStyle(category, value),
+            () => drawingStyle(category)
+        );
+        savedStyles.current.set(category, loaded);
+        return loaded;
+    }, []);
+    useEffect(() => {
+        let active = true;
+        void Promise.all(CATEGORIES.map(async category => [category, await loadDrawingStyle(category)] as const)).then(
+            entries => {
+                if (!active) return;
+                setDrawingStyles(current => {
+                    const next = { ...current };
+                    for (const [category, saved] of entries) next[category] = { ...saved, ...current[category] };
+                    return next;
+                });
+            }
+        );
+        return () => {
+            active = false;
+        };
+    }, [loadDrawingStyle]);
+    const [selectedId, setSelectedId] = useState<string | null>(null),
+        [selectedIds, setSelectedIds] = useState<string[]>([]),
+        [selectionMode, setSelectionMode] = useState<SelectionMode>('single'),
+        [nodeIndex, setNodeIndex] = useState<number | null>(null),
+        [solo, setSolo] = useState<string | null>(null);
+    const [draft, setDraft] = useState(false),
+        [polygonOp, setPolygonOp] = useState<'new' | 'union' | 'difference'>('new');
+    const onDraftChange = useCallback((active: boolean) => {
+        setDraft(active);
+        if (!active) setResumedStyle(null);
+    }, []);
+    const [dialog, setDialog] = useState<AppDialog>(null),
+        [projectList, setProjectList] = useState<Awaited<ReturnType<typeof db.listProjects>>>([]);
+    const [notice, setNotice] = useState(''),
+        [busy, setBusy] = useState(false),
+        [preview, setPreview] = useState<Preview | null>(null);
+    const [transferPending, setTransferPending] = useState(false);
+    const [transferFallback, setTransferFallback] = useState<{ blob: Blob; name: string } | null>(null);
+    const activeTransfer = useRef<ReturnType<typeof prepareRmpTransfer> | undefined>(undefined);
+    useEffect(() => () => activeTransfer.current?.cancel(), []);
+    const [mobileTab, setMobileTab] = useState<'tools' | 'layers' | 'details' | null>(null),
+        [theme, setTheme] = useState<'light' | 'dark'>('light'),
+        [rmpExportOpen, setRmpExportOpen] = useState(false);
+    const canvas = useRef<CanvasActions>(null),
+        file = useRef<HTMLInputElement>(null),
+        publishing = useRef(false),
+        noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
+        importSequence = useRef(0);
+    const notify = useCallback((message: string) => {
+        setNotice(message);
+        clearTimeout(noticeTimer.current);
+        noticeTimer.current = setTimeout(() => setNotice(''), 6000);
+    }, []);
+    useEffect(() => {
+        let active = true;
+        void db.getSetting<string>('language').then(l => {
+            if (active && l) void i18n.changeLanguage(resolveLanguage(l));
+        });
+        void db.getSetting<'light' | 'dark'>('theme').then(v => {
+            if (active && v) setTheme(v);
+        });
+        return () => {
+            active = false;
+        };
+    }, [i18n]);
+    useEffect(() => {
+        rmgRuntime.onLanguageChange(language => {
+            const next = resolveLanguage(language);
+            void i18n.changeLanguage(next);
+            void db.setSetting('language', next);
+        });
+    }, [i18n]);
+    useEffect(() => {
+        document.documentElement.lang = resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
+    }, [i18n.resolvedLanguage, i18n.language]);
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme;
+        setColorScheme(theme);
+    }, [theme, setColorScheme]);
+    useEffect(() => {
+        setSelectedId(null);
+        setSelectedIds([]);
+        setSelectionMode('single');
+        setSolo(null);
+        setNodeIndex(null);
+        setPreview(null);
+    }, [project.projectId]);
+    useEffect(() => {
+        const available = new Set(project.features.map(feature => feature.id));
+        const remaining = selectedIds.filter(id => available.has(id));
+        if (remaining.length !== selectedIds.length) setSelectedIds(remaining);
+        if (selectedId && !available.has(selectedId)) {
+            setSelectedId(remaining[0] ?? null);
+            setNodeIndex(null);
+        }
+    }, [project.features, selectedId, selectedIds]);
+    const select = useCallback((id: string | null) => {
+        setSelectedId(id);
+        setSelectedIds(id ? [id] : []);
+        setNodeIndex(null);
+    }, []);
+    const selectMany = useCallback(
+        (ids: string[]) => {
+            const available = new Set(project.features.map(feature => feature.id));
+            const selected = [...new Set(ids)].filter(id => available.has(id));
+            setSelectedIds(selected);
+            setSelectedId(selected[0] ?? null);
+            setNodeIndex(null);
+        },
+        [project.features]
+    );
+    function activateDrawingLayer(category: CategoryId) {
+        const layer = preferredDrawingLayer(project, category);
+        if (layer && layer.id !== project.activeLayerId)
+            transient(d => {
+                d.activeLayerId = layer.id;
+            });
+    }
+    function changeTool(next: Tool) {
+        setTool(next);
+        if (next !== tool) setResumedStyle(null);
+        setPolygonOp('new');
+        setNodeIndex(null);
+        if (next !== 'select' && next !== 'pan') activateDrawingLayer(next);
+    }
+    function changeDrawingStyle(changes: Partial<DrawingStyle>) {
+        if (!drawingTool) return;
+        setDrawingStyles(current => ({ ...current, [drawingTool]: { ...current[drawingTool], ...changes } }));
+        setResumedStyle(current => current && { ...current, ...changes });
+        if (changes.kind) activateDrawingLayer(drawingTool);
+        // A change can arrive before the initial read finishes. Merge it with the stored choices.
+        const next = loadDrawingStyle(drawingTool).then(current => {
+            const updated = { ...current, ...changes };
+            void db.setSetting(drawingStyleKey(drawingTool), updated).catch(() => {});
+            return updated;
+        });
+        savedStyles.current.set(drawingTool, next);
+    }
+    const deleteSelection = () => {
+        const ids = new Set(selectedIds.length ? selectedIds : selectedId ? [selectedId] : []);
+        const editableIds = editableSelectionIds(project, ids, solo);
+        if (!editableIds.size) return;
+        canvas.current?.cancel();
+        commit(d => {
+            d.features = d.features.filter(f => !editableIds.has(f.id));
+        });
+        selectMany([...ids].filter(id => !editableIds.has(id)));
+    };
+    const buildCurrentMapPackage = useCallback(async () => {
+        if (!editor.ready || busy || draft || preview || publishing.current) throw new Error(t('mapNotReady'));
+        publishing.current = true;
+        try {
+            const { blob, project: published } = await buildPackage(project);
+            // Keep edits made during publication and never move a revision backwards.
+            transient(d => {
+                if (d.projectId === published.projectId) d.revision = Math.max(d.revision, published.revision);
+            });
+            await editor.save();
+            return blob;
+        } finally {
+            publishing.current = false;
+        }
+    }, [project, transient, editor.ready, editor.save, busy, draft, preview, t]);
+    useRmwMapExporter(buildCurrentMapPackage, editor.ready);
+    function exportConfig() {
+        if (busy || preview || draft || !editor.ready) return;
+        try {
+            download(exportProjectConfig(project), `${projectExportName(project.name)}.rmw`);
+            notify(t('configExportDone'));
+        } catch (error) {
+            notify(String(error));
+        }
+    }
+    async function exportMap(action: 'download' | 'send') {
+        if (busy || preview || draft || !editor.ready) return;
+        let transfer: ReturnType<typeof prepareRmpTransfer> | undefined;
+        let generated: Blob | undefined;
+        const name = projectExportName(project.name);
+        setBusy(true);
+        setTransferFallback(null);
+        notify(t('exporting'));
+        try {
+            // Open the receiver in the click event, before package generation yields.
+            if (action === 'send') {
+                transfer = prepareRmpTransfer();
+                activeTransfer.current = transfer;
+                setTransferPending(true);
+            }
+            const blob = (generated = await buildCurrentMapPackage());
+            if (transfer) await transfer.send(blob);
+            else download(blob, `${name}.rmpmap`);
+            notify(t(transfer ? 'rmpTransferDone' : 'exportDone'));
+        } catch (e) {
+            transfer?.cancel();
+            if (transfer && generated) setTransferFallback({ blob: generated, name: `${name}.rmpmap` });
+            notify(String(e));
+        } finally {
+            activeTransfer.current = undefined;
+            setTransferPending(false);
+            setBusy(false);
+        }
+    }
+    async function openFile(blob: Blob) {
+        if (draft) {
+            notify(t('finish'));
+            return;
+        }
+        const sequence = ++importSequence.current;
+        setBusy(true);
+        try {
+            const signature = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+            if (signature[0] !== 0x50 || signature[1] !== 0x4b) {
+                const imported = await importProjectConfig(blob);
+                if (sequence !== importSequence.current) return;
+                await editor.open({ ...imported, projectId: uid(), contentVersion: 0 });
+                notify(t('importCopy'));
+                return;
+            }
+            const { importPackage } = await import('../package');
+            const result = await importPackage(blob);
+            if (sequence !== importSequence.current) return;
+            if (!result.report.valid) throw new Error(result.report.errors.join('; '));
+            if (result.project) {
+                await editor.open({ ...result.project, projectId: uid(), contentVersion: 0 });
+                notify(t('importCopy'));
+            } else if (result.preview) {
+                select(null);
+                setPreview(result.preview);
+                notify(t('readOnly'));
+            }
+        } catch (e) {
+            if (sequence === importSequence.current) notify(`${t('importError')}: ${String(e)}`);
+        } finally {
+            if (sequence === importSequence.current) setBusy(false);
+        }
+    }
+    async function library() {
+        if (draft || busy || !editor.ready) {
+            if (draft) notify(t('finish'));
+            return;
+        }
+        await editor.save().catch(() => {});
+        setProjectList(await db.listProjects());
+        setDialog('projects');
+    }
+    async function loadExample() {
+        setBusy(true);
+        try {
+            const response = await fetch(`${import.meta.env.BASE_URL}examples/two-tiles.rmw`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await openFile(await response.blob());
+            setDialog(null);
+            setTimeout(() => canvas.current?.fit(), 150);
+        } catch (e) {
+            notify(String(e));
+        } finally {
+            setBusy(false);
+        }
+    }
+    useEffect(() => {
+        const key = (e: KeyboardEvent) => {
+            if (e.target instanceof HTMLElement && e.target.closest('input,textarea,select,[contenteditable="true"]'))
+                return;
+            if (dialog || busy || !editor.ready) return;
+            if (preview) {
+                if (e.key === 'Escape') setPreview(null);
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                void editor.save().catch(() => {});
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                if (e.shiftKey) editor.redo();
+                else if (!canvas.current?.undoDraft()) editor.undo();
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+                e.preventDefault();
+                editor.redo();
+                return;
+            }
+            if (e.key === 'Escape') {
+                if (draft) e.preventDefault();
+                canvas.current?.cancel();
+                select(null);
+                return;
+            }
+            if (e.key === 'Enter') {
+                if (draft) e.preventDefault();
+                canvas.current?.finish();
+                return;
+            }
+            if ((e.key === 'Backspace' || e.key === 'Delete') && draft) {
+                e.preventDefault();
+                canvas.current?.removePoint();
+                return;
+            }
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                if (tool !== 'select') return;
+                if (selectedIds.length <= 1 && nodeIndex !== null) canvas.current?.removePoint();
+                else deleteSelection();
+                return;
+            }
+            if (!e.ctrlKey && !e.metaKey) {
+                const match = tools.find(tool => tool.key.toLowerCase() === e.key.toLowerCase());
+                if (match) changeTool(match.id);
+            }
+        };
+        window.addEventListener('keydown', key);
+        return () => window.removeEventListener('keydown', key);
+    });
+    useEffect(() => {
+        const enter = (e: DragEvent) => {
+            e.preventDefault();
+        };
+        const drop = (e: DragEvent) => {
+            e.preventDefault();
+            const f = e.dataTransfer?.files[0];
+            if (f) void openFile(f);
+        };
+        window.addEventListener('dragover', enter);
+        window.addEventListener('drop', drop);
+        return () => {
+            window.removeEventListener('dragover', enter);
+            window.removeEventListener('drop', drop);
+        };
+    });
+    const iconButton = (label: string, Icon: typeof FiMap, action: () => void, disabled = false) => (
+        <ActionIcon
+            className="icon-button"
+            variant="subtle"
+            color="gray"
+            size="sm"
+            aria-label={label}
+            title={label}
+            onClick={action}
+            disabled={disabled}
+        >
+            <Icon size={17} />
+        </ActionIcon>
+    );
+    const toolList = (
+        <>
+            {tools.map(({ id, icon: Icon, key }) => (
+                <Button
+                    variant="subtle"
+                    size="sm"
+                    key={id}
+                    className={`tool-button ${tool === id ? 'active' : ''}`}
+                    onClick={() => {
+                        changeTool(id);
+                        setMobileTab(null);
+                    }}
+                    aria-label={t(id)}
+                    title={`${t(id)} (${key})`}
+                >
+                    <Icon size={20} />
+                    <span>{t(id)}</span>
+                    <kbd>{key}</kbd>
+                </Button>
+            ))}
+        </>
+    );
+    const layerPanel = (
+        <LayerPanel
+            project={project}
+            selectedId={selectedId}
+            solo={solo}
+            onSolo={setSolo}
+            onActiveLayer={id =>
+                transient(d => {
+                    d.activeLayerId = id;
+                })
+            }
+            onCommit={commit}
+        />
+    );
+    const properties = (
+        <PropertiesPanel
+            project={project}
+            selectedId={tool === 'select' ? selectedId : null}
+            selectedIds={tool === 'select' ? selectedIds : []}
+            onSelectFeature={id => {
+                setSelectionMode('single');
+                select(id);
+            }}
+            nodeIndex={tool === 'select' ? nodeIndex : null}
+            onCommit={commit}
+            onDelete={deleteSelection}
+            onResume={() => {
+                const feature = project.features.find(f => f.id === selectedId);
+                if (!feature) return;
+                setTool(categoryOf(feature.kind, feature.geometry));
+                setResumedStyle({ kind: feature.kind, mode: 'bezier' });
+                setTimeout(() => canvas.current?.resume(), 0);
+            }}
+            onDeletePoint={() => canvas.current?.removePoint()}
+            onInsertPoint={() => canvas.current?.insertPoint()}
+        />
+    );
+    return (
+        <RMWindow className={`rmw-app ${preview ? 'preview-mode' : ''}`} data-theme={theme}>
+            <WindowHeader
+                onHelp={() => setDialog('help')}
+                onLanguage={language => {
+                    const next = resolveLanguage(language);
+                    rmgRuntime.setLanguage(next);
+                    void i18n.changeLanguage(next);
+                    void db.setSetting('language', next);
+                }}
+            >
+                <Button
+                    variant="subtle"
+                    size="sm"
+                    className="project-switch"
+                    leftSection={<FiMap size={18} aria-hidden="true" />}
+                    rightSection={<FiChevronDown size={14} aria-hidden="true" />}
+                    aria-haspopup="dialog"
+                    aria-expanded={dialog === 'projects'}
+                    disabled={draft || busy || !editor.ready}
+                    onClick={() => void library()}
+                >
+                    <span>{project.name}</span>
+                </Button>
+                <div
+                    className={`save-state ${editor.status}`}
+                    title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
+                >
+                    {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
+                    <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
+                </div>
+                <div className="header-actions">
+                    {transferPending && (
+                        <Button size="sm" variant="default" onClick={() => activeTransfer.current?.cancel()}>
+                            {t('cancelTransfer')}
+                        </Button>
+                    )}
+                    {transferFallback && (
+                        <Button
+                            size="sm"
+                            variant="default"
+                            onClick={() => download(transferFallback.blob, transferFallback.name)}
+                        >
+                            {t('downloadRmpPackage')}
+                        </Button>
+                    )}
+                    {iconButton(
+                        t('undo'),
+                        FiRotateCcw,
+                        () => {
+                            if (!canvas.current?.undoDraft()) editor.undo();
+                        },
+                        (!editor.canUndo && !draft) || !!preview || busy
+                    )}
+                    {iconButton(t('redo'), FiRotateCw, editor.redo, !editor.canRedo || !!preview || busy)}
+                    <span className="header-divider" />
+                    <Button
+                        size="sm"
+                        variant="default"
+                        aria-label={t('open')}
+                        className="quiet-button header-open"
+                        disabled={draft || busy || !editor.ready}
+                        onClick={() => file.current?.click()}
+                    >
+                        <FiUpload size={16} />
+                        <span className="button-text">{t('open')}</span>
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="default"
+                        aria-label={t('expand')}
+                        className="quiet-button expand-button"
+                        onClick={() => setDialog('land')}
+                        disabled={!!preview}
+                    >
+                        <FiGrid size={16} />
+                        <span className="button-text">{t('expand')}</span>
+                    </Button>
+                    <Menu
+                        position="bottom-end"
+                        withinPortal
+                        onChange={opened => {
+                            if (!opened) setRmpExportOpen(false);
+                        }}
+                    >
+                        <Menu.Target>
+                            <Button
+                                variant="filled"
+                                size="sm"
+                                aria-label={t('export')}
+                                className="primary-button export-button"
+                                disabled={busy || draft || !!preview || !editor.ready}
+                            >
+                                <FiDownload size={16} />
+                                <span className="button-text">{t('export')}</span>
+                            </Button>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                            <Menu.Item leftSection={<FiDownload size={16} />} onClick={exportConfig}>
+                                {t('exportConfig')}
+                            </Menu.Item>
+                            <Menu.Sub opened={rmpExportOpen} onChange={setRmpExportOpen}>
+                                <Menu.Sub.Target>
+                                    <Menu.Sub.Item
+                                        leftSection={<FiArrowUpRight size={16} />}
+                                        onClick={() => setRmpExportOpen(true)}
+                                    >
+                                        {t('exportToRmp')}
+                                    </Menu.Sub.Item>
+                                </Menu.Sub.Target>
+                                <Menu.Sub.Dropdown>
+                                    <Menu.Item onClick={() => void exportMap('download')}>
+                                        {t('downloadRmpPackage')}
+                                    </Menu.Item>
+                                    <Menu.Item onClick={() => void exportMap('send')}>{t('sendToRmp')}</Menu.Item>
+                                </Menu.Sub.Dropdown>
+                            </Menu.Sub>
+                        </Menu.Dropdown>
+                    </Menu>
+                </div>
+            </WindowHeader>
+            <RMPage className="editor-page">
+                <input
+                    type="file"
+                    ref={file}
+                    accept=".rmw,.json,.rmpmap,application/json,application/zip"
+                    hidden
+                    onChange={e => {
+                        const selected = e.target.files?.[0];
+                        if (selected) void openFile(selected);
+                        e.target.value = '';
+                    }}
+                />
+                <RMPageBody className={`workspace ${busy ? 'processing' : ''}`}>
+                    <aside className="left-toolbar">
+                        <div className="toolbar-label">{t('mapTools')}</div>
+                        <div className="tool-list">{toolList}</div>
+                    </aside>
+                    <main className="map-workspace">
+                        <AppContextToolbar
+                            tool={tool}
+                            selectionMode={selectionMode}
+                            mode={mode}
+                            kind={kind}
+                            snapEnabled={snapEnabled}
+                            polygonOp={polygonOp}
+                            buildingMode={buildingMode}
+                            populationDensity={populationDensity}
+                            buildingSize={buildingSize}
+                            brushSize={brushSize}
+                            brushDensity={brushDensity}
+                            activeLayer={project.layers.find(layer => layer.id === project.activeLayerId)}
+                            onSelectionModeChange={value => {
+                                setSelectionMode(value);
+                                setNodeIndex(null);
+                            }}
+                            onModeChange={mode => changeDrawingStyle({ mode })}
+                            onKindChange={kind => changeDrawingStyle({ kind })}
+                            onSnapChange={setSnapEnabled}
+                            onPolygonOpChange={setPolygonOp}
+                            onBuildingModeChange={buildingMode => changeDrawingStyle({ buildingMode })}
+                            onPopulationDensityChange={populationDensity => changeDrawingStyle({ populationDensity })}
+                            onBuildingSizeChange={buildingSize => changeDrawingStyle({ buildingSize })}
+                            onBrushSizeChange={brushSize => changeDrawingStyle({ brushSize })}
+                            onBrushDensityChange={brushDensity => changeDrawingStyle({ brushDensity })}
+                        />
+                        <div className="canvas-container">
+                            {preview ? (
+                                <ReadonlyPreview preview={preview} onClose={() => setPreview(null)} />
+                            ) : (
+                                <MapCanvas
+                                    ref={canvas}
+                                    project={project}
+                                    tool={tool}
+                                    kind={kind}
+                                    mode={mode}
+                                    snapEnabled={snapEnabled}
+                                    keyboardPanEnabled={editor.ready && !dialog && !busy}
+                                    buildingMode={buildingMode}
+                                    populationDensity={populationDensity}
+                                    buildingSize={buildingSize}
+                                    brushSize={brushSize}
+                                    brushDensity={brushDensity}
+                                    solo={solo}
+                                    selectedId={selectedId}
+                                    selectedIds={selectedIds}
+                                    selectionMode={selectionMode}
+                                    nodeIndex={nodeIndex}
+                                    polygonOp={polygonOp}
+                                    onSelect={select}
+                                    onSelectMany={selectMany}
+                                    onNode={setNodeIndex}
+                                    onDraft={onDraftChange}
+                                    onContinue={kind => setResumedStyle({ kind, mode })}
+                                    onMessage={notify}
+                                    onCommit={commit}
+                                    onView={editor.setView}
+                                />
+                            )}
+                            <div className="view-controls">
+                                {iconButton(t('fit'), FiMaximize, () => canvas.current?.fit())}
+                                <span />
+                                {iconButton(t('zoomOut'), FiMinus, () =>
+                                    editor.setView({ ...project.view, scale: Math.max(0.04, project.view.scale / 1.3) })
+                                )}
+                                <Button
+                                    variant="subtle"
+                                    size="sm"
+                                    className="zoom-label"
+                                    onClick={() => editor.setView({ ...project.view, scale: 1 })}
+                                >
+                                    {Math.round(project.view.scale * 100)}%
+                                </Button>
+                                {iconButton(t('zoomIn'), FiPlus, () =>
+                                    editor.setView({ ...project.view, scale: Math.min(32, project.view.scale * 1.3) })
+                                )}
+                            </div>
+                            {draft && (
+                                <div className="draft-actions">
+                                    <span className="draft-badge">
+                                        <i />
+                                        {t('draft')}
+                                    </span>
+                                    <Button
+                                        variant="default"
+                                        size="sm"
+                                        className="quiet-button"
+                                        onClick={() => canvas.current?.removePoint()}
+                                    >
+                                        {t('deletePoint')}
+                                    </Button>
+                                    <Button
+                                        variant="default"
+                                        size="sm"
+                                        className="quiet-button"
+                                        onClick={() => canvas.current?.cancel()}
+                                    >
+                                        {t('cancel')}
+                                    </Button>
+                                    <Button
+                                        variant="filled"
+                                        size="sm"
+                                        className="primary-button"
+                                        onClick={() => canvas.current?.finish()}
+                                    >
+                                        <FiCheck />
+                                        {t('finish')}
+                                    </Button>
+                                </div>
+                            )}
+                            {solo && (
+                                <Button
+                                    variant="subtle"
+                                    size="sm"
+                                    className="solo-banner"
+                                    onClick={() => setSolo(null)}
+                                >
+                                    <FiLayers />
+                                    {t('clearSolo')}
+                                    <FiX />
+                                </Button>
+                            )}
+                        </div>
+                    </main>
+                    <aside className="right-sidebar">
+                        <section className="layers-section">{layerPanel}</section>
+                        <section className="properties-section">{properties}</section>
+                    </aside>
+                </RMPageBody>
+                <nav className="mobile-nav">
+                    <Button
+                        variant="subtle"
+                        size="sm"
+                        className={mobileTab === 'tools' ? 'active' : ''}
+                        onClick={() => setMobileTab(mobileTab === 'tools' ? null : 'tools')}
+                    >
+                        <FiEdit3 />
+                        {t('compact')}
+                    </Button>
+                    <Button variant="subtle" size="sm" onClick={() => setDialog('land')}>
+                        <FiGrid />
+                        {t('expand')}
+                    </Button>
+                    <Button
+                        variant="subtle"
+                        size="sm"
+                        className={mobileTab === 'layers' ? 'active' : ''}
+                        onClick={() => setMobileTab(mobileTab === 'layers' ? null : 'layers')}
+                    >
+                        <FiLayers />
+                        {t('layers')}
+                    </Button>
+                    <Button
+                        variant="subtle"
+                        size="sm"
+                        className={mobileTab === 'details' ? 'active' : ''}
+                        onClick={() => setMobileTab(mobileTab === 'details' ? null : 'details')}
+                    >
+                        <FiSettings />
+                        {t('details')}
+                    </Button>
+                </nav>
+                {mobileTab && (
+                    <div className="mobile-sheet" data-panel={mobileTab}>
+                        <div className="sheet-header">
+                            <strong>{t(mobileTab === 'tools' ? 'compact' : mobileTab)}</strong>
+                            <Button
+                                variant="subtle"
+                                size="sm"
+                                className="icon-button"
+                                onClick={() => setMobileTab(null)}
+                                aria-label={t('close')}
+                            >
+                                <FiX />
+                            </Button>
+                        </div>
+                        {mobileTab === 'tools' ? (
+                            <div className="mobile-tools">
+                                {toolList}
+                                <Button
+                                    variant="default"
+                                    size="sm"
+                                    className="quiet-button"
+                                    onClick={() => void library()}
+                                >
+                                    <FiFolder />
+                                    {t('projects')}
+                                </Button>
+                                <Button
+                                    variant="default"
+                                    size="sm"
+                                    className="quiet-button"
+                                    onClick={() => setDialog('help')}
+                                >
+                                    <FiHelpCircle />
+                                    {t('help')}
+                                </Button>
+                            </div>
+                        ) : mobileTab === 'layers' ? (
+                            layerPanel
+                        ) : (
+                            properties
+                        )}
+                    </div>
+                )}
+                {notice && (
+                    <div className="toast" role="status">
+                        <FiCircle size={12} />
+                        <span>{notice}</span>
+                        <Button variant="subtle" size="sm" onClick={() => setNotice('')} aria-label={t('close')}>
+                            <FiX />
+                        </Button>
+                    </div>
+                )}
+                {!editor.ready && (
+                    <div className="startup-overlay" role="status">
+                        <img src={`${import.meta.env.BASE_URL}world.svg`} alt="" />
+                        <span>{t('loading')}</span>
+                    </div>
+                )}
+                <AppDialogs
+                    dialog={dialog}
+                    project={project}
+                    projectList={projectList}
+                    busy={busy}
+                    onChange={setDialog}
+                    onProjectsChange={setProjectList}
+                    onCreated={() => setTool('select')}
+                    onOpenFile={() => file.current?.click()}
+                    loadExample={loadExample}
+                    openProject={editor.open}
+                    commit={commit}
+                    notify={notify}
+                />
+            </RMPage>
+        </RMWindow>
+    );
+}
+function ReadonlyPreview({ preview, onClose }: { preview: Preview; onClose: () => void }) {
+    const { t } = useTranslation();
+    const minX = Math.min(...preview.tiles.map(i => i.tile.x)),
+        maxX = Math.max(...preview.tiles.map(i => i.tile.x));
+    const minY = Math.min(...preview.tiles.map(i => i.tile.y)),
+        maxY = Math.max(...preview.tiles.map(i => i.tile.y));
+    return (
+        <div className="readonly-preview">
+            <style>{PREVIEW_STYLE_CSS}</style>
+            <div className="preview-banner">
+                {preview.name} · {t('readOnly')}{' '}
+                <Button variant="subtle" size="sm" onClick={onClose}>
+                    {t('close')}
+                </Button>
+            </div>
+            <div
+                className="preview-tiles"
+                data-map-layer
+                style={{ position: 'relative', width: (maxX - minX + 1) * 256, height: (maxY - minY + 1) * 256 }}
+            >
+                {preview.tiles.map(item => (
+                    <div
+                        style={{
+                            position: 'absolute',
+                            left: (item.tile.x - minX) * 256,
+                            top: (item.tile.y - minY) * 256,
+                        }}
+                        key={`${item.tile.x}/${item.tile.y}`}
+                        dangerouslySetInnerHTML={{
+                            __html: item.svg.replace('<svg ', '<svg class="rmp-map-tile" data-level="zoomed" '),
+                        }}
+                    />
+                ))}
+            </div>
+        </div>
+    );
+}
