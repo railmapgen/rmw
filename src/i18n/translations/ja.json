@@ -191,5 +191,6 @@
     "bridgeNoProject": "先に RMW でプロジェクトを開くか作成してください。",
     "mapScale": "縮尺",
     "scaleMeters": "{{distance}} m",
-    "scaleKilometers": "{{distance}} km"
+    "scaleKilometers": "{{distance}} km",
+    "resizePanels": "レイヤーとプロパティパネルの高さを調整"
 }

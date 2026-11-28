@@ -419,3 +419,78 @@ describe('selection toolbar and app state', () => {
         expect(c.getByTestId('canvas-selection')).toHaveTextContent('two');
     });
 });
+
+describe('right sidebar splitter', () => {
+    function mockSidebarGeometry(container: HTMLElement, sidebarHeight = 809, splitterHeight = 9, layersHeight = 480) {
+        const sidebar = container.querySelector('.right-sidebar') as HTMLElement;
+        const layers = container.querySelector('.layers-section') as HTMLElement;
+        const splitter = container.querySelector('.sidebar-splitter') as HTMLElement;
+        const rect = (height: number): DOMRect =>
+            ({
+                x: 0,
+                y: 0,
+                top: 0,
+                left: 0,
+                right: 288,
+                bottom: height,
+                width: 288,
+                height,
+                toJSON: () => ({}),
+            }) as DOMRect;
+        vi.spyOn(sidebar, 'getBoundingClientRect').mockReturnValue(rect(sidebarHeight));
+        vi.spyOn(splitter, 'getBoundingClientRect').mockReturnValue(rect(splitterHeight));
+        vi.spyOn(layers, 'getBoundingClientRect').mockReturnValue(rect(layersHeight));
+    }
+
+    it('drags to resize the Layers and Properties split, clamps to min-height bounds, and persists across reloads', async () => {
+        const c = await setup();
+        mockSidebarGeometry(c.container);
+        const splitter = c.getByRole('separator', { name: 'resizePanels' });
+        const layers = c.container.querySelector('.layers-section') as HTMLElement;
+        const properties = c.container.querySelector('.properties-section') as HTMLElement;
+
+        expect(splitter).toHaveAttribute('aria-orientation', 'horizontal');
+        expect(splitter).toHaveAttribute('aria-valuenow', '60');
+
+        fireEvent.pointerDown(splitter, { button: 2, pointerId: 1, clientY: 480 });
+        fireEvent.pointerMove(window, { pointerId: 1, clientY: 560 });
+        expect(splitter).toHaveAttribute('aria-valuenow', '60');
+
+        fireEvent.pointerDown(splitter, { button: 0, pointerId: 1, clientY: 480 });
+        expect(splitter).toHaveClass('dragging');
+        fireEvent.pointerMove(window, { pointerId: 1, clientY: 560 });
+        expect(splitter).toHaveAttribute('aria-valuenow', '70');
+        expect(layers.style.flexGrow).toBe('0.7');
+        expect(Number(properties.style.flexGrow)).toBeCloseTo(0.3, 5);
+
+        fireEvent.pointerMove(window, { pointerId: 1, clientY: 1200 });
+        expect(splitter).toHaveAttribute('aria-valuenow', '80');
+
+        fireEvent.pointerUp(window, { pointerId: 1, clientY: 1200 });
+        expect(splitter).not.toHaveClass('dragging');
+        await waitFor(() => expect(io.settings.get('sidebarSplit')).toBeCloseTo(0.8, 5));
+
+        c.unmount();
+        const reloaded = await setup();
+        expect(reloaded.getByRole('separator', { name: 'resizePanels' })).toHaveAttribute('aria-valuenow', '80');
+    });
+
+    it('supports keyboard adjustment and double-click reset to default', async () => {
+        const c = await setup();
+        mockSidebarGeometry(c.container);
+        const splitter = c.getByRole('separator', { name: 'resizePanels' });
+
+        fireEvent.keyDown(splitter, { key: 'ArrowUp' });
+        expect(splitter).toHaveAttribute('aria-valuenow', '55');
+        fireEvent.keyDown(splitter, { key: 'ArrowDown', shiftKey: true });
+        expect(splitter).toHaveAttribute('aria-valuenow', '65');
+        fireEvent.keyDown(splitter, { key: 'Home' });
+        expect(splitter).toHaveAttribute('aria-valuenow', '20');
+        fireEvent.keyDown(splitter, { key: 'End' });
+        expect(splitter).toHaveAttribute('aria-valuenow', '80');
+
+        fireEvent.doubleClick(splitter);
+        expect(splitter).toHaveAttribute('aria-valuenow', '60');
+        await waitFor(() => expect(io.settings.get('sidebarSplit')).toBeCloseTo(0.6, 5));
+    });
+});

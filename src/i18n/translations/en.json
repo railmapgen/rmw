@@ -191,5 +191,6 @@
     "bridgeNoProject": "Open or create a project in RMW first.",
     "mapScale": "Map scale",
     "scaleMeters": "{{distance}} m",
-    "scaleKilometers": "{{distance}} km"
+    "scaleKilometers": "{{distance}} km",
+    "resizePanels": "Resize Layers and Properties panels"
 }

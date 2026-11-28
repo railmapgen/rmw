@@ -191,5 +191,6 @@
     "bridgeNoProject": "먼저 RMW에서 프로젝트를 열거나 만드세요。",
     "mapScale": "축척",
     "scaleMeters": "{{distance}} m",
-    "scaleKilometers": "{{distance}} km"
+    "scaleKilometers": "{{distance}} km",
+    "resizePanels": "레이어 및 속성 패널 높이 조절"
 }

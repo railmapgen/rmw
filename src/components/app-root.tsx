@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type KeyboardEvent as ReactKeyboardEvent,
+    type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActionIcon, Button, Menu, useMantineColorScheme } from '@mantine/core';
 import { RMWindow, RMPage, RMPageBody } from '@railmapgen/mantine-components';
@@ -30,10 +37,16 @@ import {
 } from 'react-icons/fi';
 import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
 import {
+    clampSidebarSplit,
+    DEFAULT_SIDEBAR_SPLIT,
     drawingStyle,
     editableSelectionIds,
     preferredDrawingLayer,
     projectExportName,
+    SIDEBAR_SPLIT_MAX_RATIO,
+    SIDEBAR_SPLIT_MIN_RATIO,
+    SIDEBAR_SPLIT_STEP,
+    sidebarSplitBounds,
     type DrawingStyle,
 } from '../core/app-root';
 import { resolveLanguage } from '../i18n';
@@ -63,6 +76,7 @@ const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
 ];
 type Preview = { name: string; tiles: { tile: { x: number; y: number }; svg: string }[] };
 const drawingStyleKey = (tool: CategoryId) => `drawingStyle.${tool}`;
+const SIDEBAR_SPLIT_KEY = 'sidebarSplit';
 
 export default function App() {
     const { setColorScheme } = useMantineColorScheme();
@@ -127,9 +141,22 @@ export default function App() {
     useEffect(() => () => activeTransfer.current?.cancel(), []);
     const [mobileTab, setMobileTab] = useState<'tools' | 'layers' | 'details' | null>(null),
         [theme, setTheme] = useState<'light' | 'dark'>('light'),
-        [rmpExportOpen, setRmpExportOpen] = useState(false);
+        [rmpExportOpen, setRmpExportOpen] = useState(false),
+        [sidebarSplit, setSidebarSplit] = useState(DEFAULT_SIDEBAR_SPLIT),
+        [resizingSidebar, setResizingSidebar] = useState(false);
     const canvas = useRef<CanvasActions>(null),
         file = useRef<HTMLInputElement>(null),
+        rightSidebar = useRef<HTMLElement>(null),
+        layersSection = useRef<HTMLElement>(null),
+        sidebarSplitter = useRef<HTMLDivElement>(null),
+        sidebarSplitValue = useRef(DEFAULT_SIDEBAR_SPLIT),
+        sidebarSplitTouched = useRef(false),
+        sidebarDrag = useRef<{
+            pointerId: number;
+            startY: number;
+            startRatio: number;
+            availableHeight: number;
+        } | null>(null),
         publishing = useRef(false),
         noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
         importSequence = useRef(0);
@@ -138,6 +165,85 @@ export default function App() {
         clearTimeout(noticeTimer.current);
         noticeTimer.current = setTimeout(() => setNotice(''), 6000);
     }, []);
+    const availableSidebarHeight = useCallback(() => {
+        const sidebarHeight = rightSidebar.current?.getBoundingClientRect().height ?? 0;
+        const splitterHeight = sidebarSplitter.current?.getBoundingClientRect().height ?? 0;
+        const available = sidebarHeight - splitterHeight;
+        return available > 0 ? available : undefined;
+    }, []);
+    const updateSidebarSplit = useCallback((next: number, persist = false) => {
+        sidebarSplitTouched.current = true;
+        sidebarSplitValue.current = next;
+        setSidebarSplit(next);
+        if (persist) void db.setSetting(SIDEBAR_SPLIT_KEY, next).catch(() => {});
+    }, []);
+    const startSidebarResize = (e: ReactPointerEvent<HTMLDivElement>) => {
+        if (e.button !== 0) return;
+        const availableHeight = availableSidebarHeight();
+        if (!availableHeight) return;
+        e.preventDefault();
+        const layersHeight = layersSection.current?.getBoundingClientRect().height ?? 0;
+        const startRatio =
+            layersHeight > 0
+                ? clampSidebarSplit(layersHeight / availableHeight, availableHeight)
+                : clampSidebarSplit(sidebarSplitValue.current, availableHeight);
+        sidebarDrag.current = { pointerId: e.pointerId, startY: e.clientY, startRatio, availableHeight };
+        setResizingSidebar(true);
+        try {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+            // Synthetic events or unsupported environments fall back to window listeners.
+        }
+    };
+    const handleSidebarSplitterKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+        const availableHeight = availableSidebarHeight();
+        const { min, max } = sidebarSplitBounds(availableHeight);
+        const step = e.shiftKey ? SIDEBAR_SPLIT_STEP * 2 : SIDEBAR_SPLIT_STEP;
+        const current = clampSidebarSplit(sidebarSplitValue.current, availableHeight);
+        let next: number | null = null;
+        if (e.key === 'ArrowUp') next = clampSidebarSplit(current - step, availableHeight);
+        else if (e.key === 'ArrowDown') next = clampSidebarSplit(current + step, availableHeight);
+        else if (e.key === 'Home') next = min;
+        else if (e.key === 'End') next = max;
+        if (next === null) return;
+        e.preventDefault();
+        updateSidebarSplit(next, true);
+    };
+    useEffect(() => {
+        if (!resizingSidebar) return;
+        const move = (e: PointerEvent) => {
+            const current = sidebarDrag.current;
+            if (!current || e.pointerId !== current.pointerId) return;
+            const next = clampSidebarSplit(
+                current.startRatio + (e.clientY - current.startY) / current.availableHeight,
+                current.availableHeight
+            );
+            updateSidebarSplit(next);
+        };
+        const finish = (e: PointerEvent) => {
+            const current = sidebarDrag.current;
+            if (!current || e.pointerId !== current.pointerId) return;
+            if (e.type === 'pointerup') {
+                const next = clampSidebarSplit(
+                    current.startRatio + (e.clientY - current.startY) / current.availableHeight,
+                    current.availableHeight
+                );
+                updateSidebarSplit(next, true);
+            } else {
+                void db.setSetting(SIDEBAR_SPLIT_KEY, sidebarSplitValue.current).catch(() => {});
+            }
+            sidebarDrag.current = null;
+            setResizingSidebar(false);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish);
+        window.addEventListener('pointercancel', finish);
+        return () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', finish);
+            window.removeEventListener('pointercancel', finish);
+        };
+    }, [resizingSidebar, updateSidebarSplit]);
     useEffect(() => {
         let active = true;
         void db.getSetting<string>('language').then(l => {
@@ -145,6 +251,13 @@ export default function App() {
         });
         void db.getSetting<'light' | 'dark'>('theme').then(v => {
             if (active && v) setTheme(v);
+        });
+        void db.getSetting<number>(SIDEBAR_SPLIT_KEY).then(v => {
+            if (active && !sidebarSplitTouched.current && typeof v === 'number' && Number.isFinite(v)) {
+                const next = clampSidebarSplit(v);
+                sidebarSplitValue.current = next;
+                setSidebarSplit(next);
+            }
         });
         return () => {
             active = false;
@@ -490,7 +603,10 @@ export default function App() {
         />
     );
     return (
-        <RMWindow className={`rmw-app ${preview ? 'preview-mode' : ''}`} data-theme={theme}>
+        <RMWindow
+            className={`rmw-app ${preview ? 'preview-mode' : ''} ${resizingSidebar ? 'resizing-sidebar' : ''}`}
+            data-theme={theme}
+        >
             <WindowHeader
                 onHelp={() => setDialog('help')}
                 onLanguage={language => {
@@ -753,9 +869,42 @@ export default function App() {
                             )}
                         </div>
                     </main>
-                    <aside className="right-sidebar">
-                        <section className="layers-section">{layerPanel}</section>
-                        <section className="properties-section">{properties}</section>
+                    <aside className="right-sidebar" ref={rightSidebar}>
+                        <section
+                            className="layers-section"
+                            ref={layersSection}
+                            style={{ flex: `${sidebarSplit} 1 0%` }}
+                        >
+                            {layerPanel}
+                        </section>
+                        <div
+                            ref={sidebarSplitter}
+                            role="separator"
+                            tabIndex={0}
+                            aria-orientation="horizontal"
+                            aria-label={t('resizePanels')}
+                            aria-valuemin={Math.round(SIDEBAR_SPLIT_MIN_RATIO * 100)}
+                            aria-valuemax={Math.round(SIDEBAR_SPLIT_MAX_RATIO * 100)}
+                            aria-valuenow={Math.round(sidebarSplit * 100)}
+                            className={`sidebar-splitter ${resizingSidebar ? 'dragging' : ''}`}
+                            onPointerDown={startSidebarResize}
+                            onLostPointerCapture={() => {
+                                if (!sidebarDrag.current) return;
+                                sidebarDrag.current = null;
+                                setResizingSidebar(false);
+                                void db.setSetting(SIDEBAR_SPLIT_KEY, sidebarSplitValue.current).catch(() => {});
+                            }}
+                            onKeyDown={handleSidebarSplitterKeyDown}
+                            onDoubleClick={() =>
+                                updateSidebarSplit(
+                                    clampSidebarSplit(DEFAULT_SIDEBAR_SPLIT, availableSidebarHeight()),
+                                    true
+                                )
+                            }
+                        />
+                        <section className="properties-section" style={{ flex: `${1 - sidebarSplit} 1 0%` }}>
+                            {properties}
+                        </section>
                     </aside>
                 </RMPageBody>
                 <nav className="mobile-nav">

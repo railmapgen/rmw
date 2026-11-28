@@ -96,3 +96,32 @@ export function editableSelectionIds(project: Project, selectedIds: ReadonlySet<
 export function projectExportName(name: string): string {
     return name.replace(/[\\/:*?"<>|]/g, '_');
 }
+
+export const DEFAULT_SIDEBAR_SPLIT = 0.6;
+export const SIDEBAR_SPLIT_MIN_HEIGHT = 160;
+export const SIDEBAR_SPLIT_MIN_RATIO = 0.15;
+export const SIDEBAR_SPLIT_MAX_RATIO = 0.85;
+export const SIDEBAR_SPLIT_STEP = 0.05;
+
+export function sidebarSplitBounds(
+    availableHeight?: number,
+    minHeight = SIDEBAR_SPLIT_MIN_HEIGHT
+): { min: number; max: number } {
+    if (availableHeight === undefined || !Number.isFinite(availableHeight) || availableHeight <= 0) {
+        return { min: SIDEBAR_SPLIT_MIN_RATIO, max: SIDEBAR_SPLIT_MAX_RATIO };
+    }
+    if (availableHeight <= minHeight * 2) return { min: 0.5, max: 0.5 };
+    const min = Math.max(SIDEBAR_SPLIT_MIN_RATIO, minHeight / availableHeight);
+    const max = Math.min(SIDEBAR_SPLIT_MAX_RATIO, 1 - minHeight / availableHeight);
+    return min >= max ? { min: 0.5, max: 0.5 } : { min, max };
+}
+
+export function clampSidebarSplit(
+    ratio: number,
+    availableHeight?: number,
+    minHeight = SIDEBAR_SPLIT_MIN_HEIGHT
+): number {
+    if (!Number.isFinite(ratio)) return DEFAULT_SIDEBAR_SPLIT;
+    const { min, max } = sidebarSplitBounds(availableHeight, minHeight);
+    return Math.min(max, Math.max(min, ratio));
+}

@@ -191,5 +191,6 @@
     "bridgeNoProject": "请先在 RMW 打开或创建一个工程。",
     "mapScale": "比例尺",
     "scaleMeters": "{{distance}} 米",
-    "scaleKilometers": "{{distance}} 千米"
+    "scaleKilometers": "{{distance}} 千米",
+    "resizePanels": "调整图层与对象详情面板高度"
 }
