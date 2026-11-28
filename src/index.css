@@ -1312,28 +1312,59 @@ button.mantine-Anchor-root:hover {
     background: var(--mantine-color-body);
     border-bottom: 1px solid var(--panel-line);
 }
-.editor-window-header > h1 {
-    white-space: nowrap;
-    font-weight: 700;
-}
-.window-header-actions {
+.window-header-leading {
     display: flex;
     align-items: center;
-    gap: 10px;
-    flex: 1;
+    gap: 8px;
     min-width: 0;
-    margin-left: 12px;
+    flex-shrink: 1;
 }
-.header-language {
-    width: 108px;
+.window-header-leading > h1 {
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 700;
+}
+.window-header-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 1 0 112px;
+    min-width: 32px;
+    overflow-x: auto;
+    overflow-y: visible;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+}
+.window-header-toolbar::-webkit-scrollbar {
+    display: none;
+}
+.window-header-toolbar > :first-child {
+    margin-inline-start: auto;
+}
+.window-header-toolbar > * {
     flex-shrink: 0;
 }
+.rmw-header-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--mantine-radius-sm);
+    color: var(--mantine-color-text);
+}
+.rmw-header-icon:hover:not(:disabled) {
+    background: var(--mantine-color-default-hover);
+}
 .editor-window-header .project-switch {
-    min-width: 90px;
-    max-width: 150px;
+    height: 28px;
+    min-width: 0;
+    max-width: 170px;
+    padding-inline: 8px;
+    flex-shrink: 1;
+    color: var(--mantine-color-text);
 }
 .project-switch .mantine-Button-label {
-    gap: 8px;
+    gap: 6px;
     overflow: hidden;
 }
 .project-switch .mantine-Button-label > span {
@@ -1402,51 +1433,20 @@ button.mantine-Anchor-root:hover {
 }
 @media (max-width: 760px) {
     .editor-window-header {
-        flex-wrap: wrap;
-        height: auto;
-        min-height: 80px;
-        gap: 5px;
-        padding-block: 4px;
+        flex-wrap: nowrap;
+        height: 44px;
+        min-height: 44px;
+        gap: 6px;
     }
-    .editor-window-header > h1 {
-        font-size: 17px;
+    .window-header-leading > h1 {
+        font-size: 16px;
     }
-    .header-language {
-        margin-left: auto;
-        width: 94px;
-    }
-    .editor-window-header > .mantine-ActionIcon-root {
-        margin-left: 0;
-    }
-    .window-header-actions {
-        order: 4;
-        flex-basis: 100%;
-        margin-left: 0;
-        gap: 5px;
-        height: 32px;
-    }
-    .window-header-actions > .project-switch {
-        margin-right: auto;
-        max-width: 110px;
-    }
-    .window-header-actions .header-actions {
-        gap: 3px;
-    }
-    .header-open,
-    .expand-button {
-        display: inline-flex;
-    }
-    .header-open .button-text,
-    .expand-button .button-text,
-    .export-button .button-text {
+    .editor-window-header .save-state {
         display: none;
     }
-    .header-open,
-    .expand-button,
-    .primary-button.export-button {
-        min-width: 28px;
-        width: 28px;
-        padding-inline: 5px;
+    .editor-window-header .project-switch {
+        max-width: 112px;
+        padding-inline: 6px;
     }
     .tool-button .mantine-Button-label > span {
         display: block;
@@ -1493,14 +1493,8 @@ button.mantine-Anchor-root:hover {
 .quiet-button .mantine-Button-label {
     font-size: inherit;
 }
-.window-header-actions {
-    gap: 8px;
-}
-.header-language {
-    width: 116px;
-}
 .editor-window-header .project-switch {
-    height: 36px;
+    height: 28px;
     max-width: 170px;
     flex-shrink: 1;
 }
@@ -1527,35 +1521,11 @@ button.mantine-Anchor-root:hover {
     .editor-window-header .save-state {
         display: none;
     }
-    .header-open .button-text,
-    .expand-button .button-text {
-        display: none;
-    }
     .editor-window-header .project-switch {
         max-width: 140px;
     }
 }
 @media (max-width: 760px) {
-    .header-language {
-        width: 108px;
-    }
-    .editor-window-header {
-        min-height: 88px;
-    }
-    .window-header-actions {
-        height: 36px;
-    }
-    .window-header-actions > .project-switch {
-        height: 36px;
-        max-width: 120px;
-    }
-    .header-open,
-    .expand-button,
-    .primary-button.export-button {
-        height: 32px;
-        min-height: 32px;
-        width: 32px;
-    }
     .canvas-hint {
         font-size: 11px;
     }

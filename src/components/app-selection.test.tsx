@@ -91,7 +91,14 @@ vi.mock('react-i18next', () => ({
     }),
 }));
 vi.mock('../i18n', () => ({ categoryName: (kind: string) => kind, resolveLanguage: () => 'en' }));
-vi.mock('./window-header', () => ({ default: ({ children }: { children: ReactNode }) => <header>{children}</header> }));
+vi.mock('./window-header', () => ({
+    default: ({ leading, children }: { leading?: ReactNode; children?: ReactNode }) => (
+        <header>
+            {leading}
+            {children}
+        </header>
+    ),
+}));
 vi.mock('./layer-panel', () => ({ default: () => null }));
 vi.mock('./land-panel', () => ({ LandPanel: () => null }));
 vi.mock('./properties-panel', () => ({

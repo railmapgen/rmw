@@ -29,13 +29,11 @@ import {
     FiMousePointer,
     FiMove,
     FiPlus,
-    FiRotateCcw,
-    FiRotateCw,
     FiSettings,
     FiType,
-    FiUpload,
     FiX,
 } from 'react-icons/fi';
+import { MdDownload, MdGridOn, MdRedo, MdUndo, MdUpload } from 'react-icons/md';
 import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
 import {
     clampSidebarSplit,
@@ -618,119 +616,141 @@ export default function App() {
                     void i18n.changeLanguage(next);
                     void db.setSetting('language', next);
                 }}
-            >
-                <Button
-                    variant="subtle"
-                    size="sm"
-                    className="project-switch"
-                    leftSection={<FiMap size={18} aria-hidden="true" />}
-                    rightSection={<FiChevronDown size={14} aria-hidden="true" />}
-                    aria-haspopup="dialog"
-                    aria-expanded={dialog === 'projects'}
-                    disabled={draft || busy || !editor.ready}
-                    onClick={() => void library()}
-                >
-                    <span>{project.name}</span>
-                </Button>
-                <div
-                    className={`save-state ${editor.status}`}
-                    title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
-                >
-                    {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
-                    <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
-                </div>
-                <div className="header-actions">
-                    {transferPending && (
-                        <Button size="sm" variant="default" onClick={() => activeTransfer.current?.cancel()}>
-                            {t('cancelTransfer')}
-                        </Button>
-                    )}
-                    {transferFallback && (
+                leading={
+                    <>
                         <Button
-                            size="sm"
-                            variant="default"
-                            onClick={() => download(transferFallback.blob, transferFallback.name)}
+                            variant="subtle"
+                            color="gray"
+                            size="xs"
+                            className="project-switch"
+                            leftSection={<FiMap size={15} aria-hidden="true" />}
+                            rightSection={<FiChevronDown size={13} aria-hidden="true" />}
+                            aria-haspopup="dialog"
+                            aria-expanded={dialog === 'projects'}
+                            disabled={draft || busy || !editor.ready}
+                            onClick={() => void library()}
                         >
-                            {t('downloadRmpPackage')}
+                            <span>{project.name}</span>
                         </Button>
-                    )}
-                    {iconButton(
-                        t('undo'),
-                        FiRotateCcw,
-                        () => {
-                            if (!canvas.current?.undoDraft()) editor.undo();
-                        },
-                        (!editor.canUndo && !draft) || !!preview || busy
-                    )}
-                    {iconButton(t('redo'), FiRotateCw, editor.redo, !editor.canRedo || !!preview || busy)}
-                    <span className="header-divider" />
-                    <Button
-                        size="sm"
-                        variant="default"
-                        aria-label={t('open')}
-                        className="quiet-button header-open"
-                        disabled={draft || busy || !editor.ready}
-                        onClick={() => file.current?.click()}
-                    >
-                        <FiUpload size={16} />
-                        <span className="button-text">{t('open')}</span>
+                        <div
+                            className={`save-state ${editor.status}`}
+                            title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
+                        >
+                            {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
+                            <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
+                        </div>
+                    </>
+                }
+            >
+                {transferPending && (
+                    <Button size="xs" variant="default" onClick={() => activeTransfer.current?.cancel()}>
+                        {t('cancelTransfer')}
                     </Button>
+                )}
+                {transferFallback && (
                     <Button
-                        size="sm"
+                        size="xs"
                         variant="default"
-                        aria-label={t('expand')}
-                        className="quiet-button expand-button"
-                        onClick={() => setDialog('land')}
-                        disabled={!!preview}
+                        onClick={() => download(transferFallback.blob, transferFallback.name)}
                     >
-                        <FiGrid size={16} />
-                        <span className="button-text">{t('expand')}</span>
+                        {t('downloadRmpPackage')}
                     </Button>
-                    <Menu
-                        position="bottom-end"
-                        withinPortal
-                        onChange={opened => {
-                            if (!opened) setRmpExportOpen(false);
-                        }}
-                    >
-                        <Menu.Target>
-                            <Button
-                                variant="filled"
-                                size="sm"
-                                aria-label={t('export')}
-                                className="primary-button export-button"
-                                disabled={busy || draft || !!preview || !editor.ready}
-                            >
-                                <FiDownload size={16} />
-                                <span className="button-text">{t('export')}</span>
-                            </Button>
-                        </Menu.Target>
-                        <Menu.Dropdown>
-                            <Menu.Item leftSection={<FiDownload size={16} />} onClick={exportConfig}>
-                                {t('exportConfig')}
-                            </Menu.Item>
-                            <Menu.Item leftSection={<FiImage size={16} />} onClick={() => setExportImageOpen(true)}>
-                                {t('exportImage')}
-                            </Menu.Item>
-                            <Menu.Sub opened={rmpExportOpen} onChange={setRmpExportOpen}>
-                                <Menu.Sub.Target>
-                                    <Menu.Sub.Item
-                                        leftSection={<FiArrowUpRight size={16} />}
-                                        onClick={() => setRmpExportOpen(true)}
-                                    >
-                                        {t('exportToRmp')}
-                                    </Menu.Sub.Item>
-                                </Menu.Sub.Target>
-                                <Menu.Sub.Dropdown>
-                                    <Menu.Item onClick={() => void exportMap('download')}>
-                                        {t('downloadRmpPackage')}
-                                    </Menu.Item>
-                                    <Menu.Item onClick={() => void exportMap('send')}>{t('sendToRmp')}</Menu.Item>
-                                </Menu.Sub.Dropdown>
-                            </Menu.Sub>
-                        </Menu.Dropdown>
-                    </Menu>
-                </div>
+                )}
+                <ActionIcon
+                    className="rmw-header-icon"
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    aria-label={t('undo')}
+                    title={t('undo')}
+                    disabled={(!editor.canUndo && !draft) || !!preview || busy}
+                    onClick={() => {
+                        if (!canvas.current?.undoDraft()) editor.undo();
+                    }}
+                >
+                    <MdUndo size={18} />
+                </ActionIcon>
+                <ActionIcon
+                    className="rmw-header-icon"
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    aria-label={t('redo')}
+                    title={t('redo')}
+                    disabled={!editor.canRedo || !!preview || busy}
+                    onClick={editor.redo}
+                >
+                    <MdRedo size={18} />
+                </ActionIcon>
+                <ActionIcon
+                    className="rmw-header-icon"
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    aria-label={t('open')}
+                    title={t('open')}
+                    disabled={draft || busy || !editor.ready}
+                    onClick={() => file.current?.click()}
+                >
+                    <MdUpload size={18} />
+                </ActionIcon>
+                <Menu
+                    position="bottom-end"
+                    withinPortal
+                    onChange={opened => {
+                        if (!opened) setRmpExportOpen(false);
+                    }}
+                >
+                    <Menu.Target>
+                        <ActionIcon
+                            className="rmw-header-icon"
+                            variant="subtle"
+                            color="gray"
+                            size="sm"
+                            aria-label={t('export')}
+                            title={t('export')}
+                            disabled={busy || draft || !!preview || !editor.ready}
+                        >
+                            <MdDownload size={18} />
+                        </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                        <Menu.Item leftSection={<FiDownload size={16} />} onClick={exportConfig}>
+                            {t('exportConfig')}
+                        </Menu.Item>
+                        <Menu.Item leftSection={<FiImage size={16} />} onClick={() => setExportImageOpen(true)}>
+                            {t('exportImage')}
+                        </Menu.Item>
+                        <Menu.Sub opened={rmpExportOpen} onChange={setRmpExportOpen}>
+                            <Menu.Sub.Target>
+                                <Menu.Sub.Item
+                                    leftSection={<FiArrowUpRight size={16} />}
+                                    onClick={() => setRmpExportOpen(true)}
+                                >
+                                    {t('exportToRmp')}
+                                </Menu.Sub.Item>
+                            </Menu.Sub.Target>
+                            <Menu.Sub.Dropdown>
+                                <Menu.Item onClick={() => void exportMap('download')}>
+                                    {t('downloadRmpPackage')}
+                                </Menu.Item>
+                                <Menu.Item onClick={() => void exportMap('send')}>{t('sendToRmp')}</Menu.Item>
+                            </Menu.Sub.Dropdown>
+                        </Menu.Sub>
+                    </Menu.Dropdown>
+                </Menu>
+                <ActionIcon
+                    className="rmw-header-icon"
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    aria-label={t('expand')}
+                    title={t('expand')}
+                    disabled={!!preview}
+                    onClick={() => setDialog('land')}
+                >
+                    <MdGridOn size={18} />
+                </ActionIcon>
             </WindowHeader>
             <RMPage className="editor-page">
                 <input
