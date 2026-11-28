@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import rmgRuntime from '@railmapgen/rmg-runtime';
-import { MdCheck, MdOutlineHelpOutline, MdTranslate } from 'react-icons/md';
+import { MdCheck, MdHelp, MdTranslate } from 'react-icons/md';
 import { RMEnvBadge, RMWindowHeader } from '@railmapgen/mantine-components';
 import { ActionIcon, Menu, Title } from '@mantine/core';
 import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES, resolveLanguage } from '../i18n/languages';
@@ -62,14 +62,13 @@ export default function WindowHeader({ onHelp, onLanguage, leading, children }: 
                     <Menu position="bottom-end" withinPortal>
                         <Menu.Target>
                             <ActionIcon
-                                className="rmw-header-icon"
                                 variant="subtle"
                                 color="gray"
-                                size="sm"
+                                size={32}
                                 aria-label={t('language')}
                                 title={t('language')}
                             >
-                                <MdTranslate size={18} />
+                                <MdTranslate size={16} />
                             </ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>
@@ -86,15 +85,14 @@ export default function WindowHeader({ onHelp, onLanguage, leading, children }: 
                     </Menu>
                 )}
                 <ActionIcon
-                    className="rmw-header-icon"
                     variant="subtle"
                     color="gray"
-                    size="sm"
+                    size={32}
                     aria-label={t('help')}
                     title={t('help')}
                     onClick={onHelp}
                 >
-                    <MdOutlineHelpOutline size={18} />
+                    <MdHelp size={16} />
                 </ActionIcon>
             </div>
         </RMWindowHeader>

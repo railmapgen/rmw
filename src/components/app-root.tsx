@@ -621,10 +621,10 @@ export default function App() {
                         <Button
                             variant="subtle"
                             color="gray"
-                            size="xs"
+                            size="sm"
                             className="project-switch"
-                            leftSection={<FiMap size={15} aria-hidden="true" />}
-                            rightSection={<FiChevronDown size={13} aria-hidden="true" />}
+                            leftSection={<FiMap size={16} aria-hidden="true" />}
+                            rightSection={<FiChevronDown size={14} aria-hidden="true" />}
                             aria-haspopup="dialog"
                             aria-expanded={dialog === 'projects'}
                             disabled={draft || busy || !editor.ready}
@@ -657,10 +657,9 @@ export default function App() {
                     </Button>
                 )}
                 <ActionIcon
-                    className="rmw-header-icon"
                     variant="subtle"
                     color="gray"
-                    size="sm"
+                    size={32}
                     aria-label={t('undo')}
                     title={t('undo')}
                     disabled={(!editor.canUndo && !draft) || !!preview || busy}
@@ -668,31 +667,29 @@ export default function App() {
                         if (!canvas.current?.undoDraft()) editor.undo();
                     }}
                 >
-                    <MdUndo size={18} />
+                    <MdUndo size={16} />
                 </ActionIcon>
                 <ActionIcon
-                    className="rmw-header-icon"
                     variant="subtle"
                     color="gray"
-                    size="sm"
+                    size={32}
                     aria-label={t('redo')}
                     title={t('redo')}
                     disabled={!editor.canRedo || !!preview || busy}
                     onClick={editor.redo}
                 >
-                    <MdRedo size={18} />
+                    <MdRedo size={16} />
                 </ActionIcon>
                 <ActionIcon
-                    className="rmw-header-icon"
                     variant="subtle"
                     color="gray"
-                    size="sm"
+                    size={32}
                     aria-label={t('open')}
                     title={t('open')}
                     disabled={draft || busy || !editor.ready}
                     onClick={() => file.current?.click()}
                 >
-                    <MdUpload size={18} />
+                    <MdUpload size={16} />
                 </ActionIcon>
                 <Menu
                     position="bottom-end"
@@ -703,15 +700,14 @@ export default function App() {
                 >
                     <Menu.Target>
                         <ActionIcon
-                            className="rmw-header-icon"
                             variant="subtle"
                             color="gray"
-                            size="sm"
+                            size={32}
                             aria-label={t('export')}
                             title={t('export')}
                             disabled={busy || draft || !!preview || !editor.ready}
                         >
-                            <MdDownload size={18} />
+                            <MdDownload size={16} />
                         </ActionIcon>
                     </Menu.Target>
                     <Menu.Dropdown>
@@ -740,16 +736,15 @@ export default function App() {
                     </Menu.Dropdown>
                 </Menu>
                 <ActionIcon
-                    className="rmw-header-icon"
                     variant="subtle"
                     color="gray"
-                    size="sm"
+                    size={32}
                     aria-label={t('expand')}
                     title={t('expand')}
                     disabled={!!preview}
                     onClick={() => setDialog('land')}
                 >
-                    <MdGridOn size={18} />
+                    <MdGridOn size={16} />
                 </ActionIcon>
             </WindowHeader>
             <RMPage className="editor-page">
