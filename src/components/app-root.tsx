@@ -994,7 +994,7 @@ export default function App() {
                 )}
                 {!editor.ready && (
                     <div className="startup-overlay" role="status">
-                        <img src={`${import.meta.env.BASE_URL}world.svg`} alt="" />
+                        <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" />
                         <span>{t('loading')}</span>
                     </div>
                 )}

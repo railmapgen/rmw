@@ -76,7 +76,7 @@ export function AppDialogs({
                 <div className="help-content">
                     <div className="help-heading">
                         <div className="help-brand">
-                            <img src={`${import.meta.env.BASE_URL}world.svg`} alt="" />
+                            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" />
                             <h2>Rail Map World</h2>
                         </div>
                         <Text size="sm" c="dimmed">
