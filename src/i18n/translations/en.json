@@ -198,5 +198,27 @@
         "included": "This feature is included in your {{subscription}} subscription.",
         "redeem": "Click to redeem a subscription.",
         "redeemNamed": "Redeem {{subscription}}"
+    },
+    "exportImage": "Export image",
+    "imageExport": {
+        "format": "Format",
+        "png": "PNG",
+        "svg": "SVG",
+        "svgVersion": "Version",
+        "svg1_1": "1.1 (Compatible with Adobe Illustrator)",
+        "svg2": "2 (Compatible with modern browsers)",
+        "scale": "Scale",
+        "transparent": "Transparency",
+        "isSystemFontsOnly": "Use system font only (font display may vary).",
+        "shareInfo1": "I will attach ",
+        "shareInfo2": " and its link when I share this image.",
+        "termsAndConditions": "Terms and Conditions",
+        "termsAndConditionsInfo": "I agree to ",
+        "period": ".",
+        "disabledScaleOptions": "Image too large for this browser.",
+        "disabledScaleOptionsSolution": "<link1>Subscribe to $t(RMP_EXPORT)</link1> and <link2>download</link2> our desktop app to render large images.",
+        "imageTooBig": "The image is too big for your browser to generate!",
+        "confirm": "Download",
+        "done": "Image exported"
     }
 }

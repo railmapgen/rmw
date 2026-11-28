@@ -83,6 +83,27 @@ a {
     color: inherit;
     text-decoration: none;
 }
+a.mantine-Anchor-root,
+button.mantine-Anchor-root {
+    color: var(--mantine-color-anchor);
+}
+a.mantine-Anchor-root:hover,
+button.mantine-Anchor-root:hover {
+    text-decoration: underline;
+}
+.export-image-options .mantine-Checkbox-body {
+    align-items: flex-start;
+}
+.export-image-options .mantine-Checkbox-inner {
+    margin-top: 2px;
+}
+.rmw-inline-anchor {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    margin-inline: 2px;
+    vertical-align: baseline;
+}
 .rmw-app {
     display: flex;
     flex-direction: column;

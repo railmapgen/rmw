@@ -198,5 +198,27 @@
         "included": "この機能はご契約中の「{{subscription}}」に含まれています。",
         "redeem": "クリックしてサブスクリプションを引き換えます。",
         "redeemNamed": "{{subscription}}を引き換える"
+    },
+    "exportImage": "画像をエクスポート",
+    "imageExport": {
+        "format": "フォーマット",
+        "png": "PNG",
+        "svg": "SVG",
+        "svgVersion": "版",
+        "svg1_1": "1.1（Adobe Illustratorと互換性あり）",
+        "svg2": "2（現代のブラウザと互換性あり）",
+        "scale": "スケール",
+        "transparent": "透明性",
+        "isSystemFontsOnly": "システムフォントのみを使用する（表示が異なる場合があります）。",
+        "shareInfo1": "この画像を共有する際に ",
+        "shareInfo2": " とリンクを添付します。",
+        "termsAndConditions": "利用規約",
+        "termsAndConditionsInfo": "以下の利用規約に同意します：",
+        "period": "。",
+        "disabledScaleOptions": "画像がこのブラウザには大きすぎます。",
+        "disabledScaleOptionsSolution": "「$t(RMP_EXPORT)」を<link1>契約</link1>し、デスクトップアプリを<link2>ダウンロード</link2>すると、大きな画像を描画できます。",
+        "imageTooBig": "画像が大きすぎてブラウザで生成できません！",
+        "confirm": "ダウンロード",
+        "done": "画像をエクスポートしました"
     }
 }

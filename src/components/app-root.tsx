@@ -20,6 +20,7 @@ import {
     FiFolder,
     FiGrid,
     FiHelpCircle,
+    FiImage,
     FiLayers,
     FiMap,
     FiMaximize,
@@ -58,6 +59,7 @@ import { useRmwMapExporter } from '../bridge/use-map-exporter';
 import { MapCanvas, type CanvasActions } from './map-canvas';
 import { AppContextToolbar } from './app-context-toolbar';
 import { AppDialogs, type AppDialog } from './app-dialogs';
+import ExportImageModal from './export-image-modal';
 import LayerPanel from './layer-panel';
 import PropertiesPanel from './properties-panel';
 import { PREVIEW_STYLE_CSS } from '../render/svg';
@@ -142,6 +144,7 @@ export default function App() {
     const [mobileTab, setMobileTab] = useState<'tools' | 'layers' | 'details' | null>(null),
         [theme, setTheme] = useState<'light' | 'dark'>('light'),
         [rmpExportOpen, setRmpExportOpen] = useState(false),
+        [exportImageOpen, setExportImageOpen] = useState(false),
         [sidebarSplit, setSidebarSplit] = useState(DEFAULT_SIDEBAR_SPLIT),
         [resizingSidebar, setResizingSidebar] = useState(false);
     const canvas = useRef<CanvasActions>(null),
@@ -706,6 +709,9 @@ export default function App() {
                             <Menu.Item leftSection={<FiDownload size={16} />} onClick={exportConfig}>
                                 {t('exportConfig')}
                             </Menu.Item>
+                            <Menu.Item leftSection={<FiImage size={16} />} onClick={() => setExportImageOpen(true)}>
+                                {t('exportImage')}
+                            </Menu.Item>
                             <Menu.Sub opened={rmpExportOpen} onChange={setRmpExportOpen}>
                                 <Menu.Sub.Target>
                                     <Menu.Sub.Item
@@ -1011,6 +1017,12 @@ export default function App() {
                     openProject={editor.open}
                     commit={commit}
                     notify={notify}
+                />
+                <ExportImageModal
+                    opened={exportImageOpen}
+                    onClose={() => setExportImageOpen(false)}
+                    project={project}
+                    onNotify={notify}
                 />
             </RMPage>
         </RMWindow>

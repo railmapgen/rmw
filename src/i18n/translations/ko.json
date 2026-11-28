@@ -198,5 +198,27 @@
         "included": "이 기능은 현재 이용 중인 「{{subscription}}」 구독에 포함되어 있습니다.",
         "redeem": "클릭하여 구독을 등록하세요.",
         "redeemNamed": "{{subscription}} 구독 등록"
+    },
+    "exportImage": "이미지 내보내기",
+    "imageExport": {
+        "format": "파일 종류",
+        "png": "PNG 이미지",
+        "svg": "SVG 이미지",
+        "svgVersion": "버전",
+        "svg1_1": "1.1 (Adobe Illustrator 호환)",
+        "svg2": "2 (현대 브라우저 호환)",
+        "scale": "확대/축소",
+        "transparent": "투명 배경",
+        "isSystemFontsOnly": "시스템 글꼴만 사용 (글꼴 표시가 다를 수 있습니다).",
+        "shareInfo1": "이 이미지를 공유할 때 ",
+        "shareInfo2": " 및 링크를 첨부합니다.",
+        "termsAndConditions": "약관 및 세칙",
+        "termsAndConditionsInfo": "동의: ",
+        "period": ".",
+        "disabledScaleOptions": "이미지가 이 브라우저에는 너무 큽니다.",
+        "disabledScaleOptionsSolution": "「$t(RMP_EXPORT)」을 <link1>구독</link1>하고 데스크톱 앱을 <link2>다운로드</link2>하여 큰 이미지를 렌더링하세요.",
+        "imageTooBig": "이미지가 너무 커서 브라우저에서 생성할 수 없습니다!",
+        "confirm": "다운로드",
+        "done": "이미지를 내보냈습니다"
     }
 }
