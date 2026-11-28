@@ -2,6 +2,7 @@ import { SegmentedControl, Select, Switch } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { drawingKindOptions, drawingModeOptions } from '../core/app-root';
 import type { BrushDensity, BrushSize } from '../core/building-brush';
+import { layerDisplayName } from '../core/layer-panel';
 import type { CurveMode, FeatureKind, Layer, PopulationDensity, Tool } from '../core/model';
 import type { SelectionMode } from '../core/selection';
 import { categoryName } from '../i18n';
@@ -186,7 +187,7 @@ export function AppContextToolbar({
             {activeLayer && (
                 <span className="active-layer-name" title={t('activeLayer')}>
                     {activeLayer && categoryName(activeLayer.category, i18n.language)}{' '}
-                    <span> / {activeLayer?.name}</span>
+                    <span> / {layerDisplayName(activeLayer.name, t('default'))}</span>
                 </span>
             )}
         </div>

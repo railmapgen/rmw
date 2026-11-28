@@ -574,8 +574,39 @@ describe('RMT editor panels', () => {
         expect(result.container.querySelectorAll('.rmw-layer-group')).toHaveLength(6);
         expect(result.getAllByRole('button', { name: /^addLayer/ })).toHaveLength(6);
         expect(result.getAllByRole('img', { name: /^preview/ })).toHaveLength(6);
-        fireEvent.click(result.getByRole('button', { name: 'preview · rail / 1' }));
+        fireEvent.click(result.getByRole('button', { name: 'preview · rail / default' }));
         expect(onActiveLayer).toHaveBeenCalledWith(project.layers.find(layer => layer.category === 'rail')!.id);
+    });
+
+    it('keeps the default layer key when rename is closed unchanged and updates when renamed', () => {
+        const project = createProject();
+        const road = project.layers.find(layer => layer.category === 'road')!;
+        const onCommit = vi.fn((change: (draft: Project) => void) => change(project));
+        const panel = render(
+            <MantineProvider env="test">
+                <LayerPanel
+                    project={project}
+                    selectedId={null}
+                    solo={null}
+                    onSolo={vi.fn()}
+                    onActiveLayer={vi.fn()}
+                    onCommit={onCommit}
+                />
+            </MantineProvider>
+        );
+        fireEvent.click(panel.getAllByRole('button', { name: 'rename · default' })[0]);
+        const input = panel.getByLabelText('rename');
+        expect(input).toHaveValue('default');
+        fireEvent.blur(input);
+        expect(onCommit).not.toHaveBeenCalled();
+        expect(road.name).toBe('default');
+
+        fireEvent.click(panel.getAllByRole('button', { name: 'rename · default' })[0]);
+        const nextInput = panel.getByLabelText('rename');
+        fireEvent.change(nextInput, { target: { value: 'Main roads' } });
+        fireEvent.blur(nextInput);
+        expect(onCommit).toHaveBeenCalledOnce();
+        expect(road.name).toBe('Main roads');
     });
 
     it('builds each sublayer thumbnail from its own features even when the layer is hidden and locked', () => {

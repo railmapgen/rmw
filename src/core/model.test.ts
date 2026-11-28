@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     CATEGORIES,
+    DEFAULT_LAYER_NAME,
     LAYER_CATEGORIES,
     BLOCK_ORIGIN_TILE,
     BLOCK_SIZE,
@@ -120,6 +121,7 @@ describe('tool groups and compatible layer migration', () => {
         const project = createProject();
         expect(CATEGORIES).toEqual(['road', 'rail', 'river', 'terrain', 'building', 'text']);
         expect(project.layers.map(layer => layer.category)).toEqual([...LAYER_CATEGORIES]);
+        expect(project.layers.every(layer => layer.name === DEFAULT_LAYER_NAME)).toBe(true);
         expect(categoryOf('area-water', polygon)).toBe('terrain');
         expect(categoryOf('area-water', line)).toBe('river');
         expect(categoryOf('road-area', polygon)).toBe('terrain');
@@ -172,7 +174,10 @@ describe('tool groups and compatible layer migration', () => {
             activeLayerId: 'old-0',
         });
         expect(new Set(upgraded.layers.map(layer => layer.category))).toEqual(new Set(CATEGORIES));
-        expect(upgraded.layers.find(layer => layer.category === 'text')?.id).toBe(`${project.projectId}:layer:text`);
+        expect(upgraded.layers.find(layer => layer.category === 'text')).toMatchObject({
+            id: `${project.projectId}:layer:text`,
+            name: DEFAULT_LAYER_NAME,
+        });
         expect(upgradeProjectLayers(upgraded)).toBe(upgraded);
     });
     it('splits intermediate overlays into road/rail/text and inherits names, visibility and locks', () => {

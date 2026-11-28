@@ -24,7 +24,7 @@
     {
       "id": "d3b351f4-447d-4f1a-8f57-0d54356a3b70",
       "category": "road",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0
@@ -32,7 +32,7 @@
     {
       "id": "da717c25-e95d-4ae5-ae4e-40eb8c1d89a5",
       "category": "rail",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0
@@ -40,7 +40,7 @@
     {
       "id": "f0fddb97-389e-413f-8ab1-92c086452367",
       "category": "river",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0
@@ -48,7 +48,7 @@
     {
       "id": "205f32e5-5142-4594-90de-b79f7e2945b3",
       "category": "terrain",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0
@@ -56,7 +56,7 @@
     {
       "id": "93d4cdff-3884-43a8-b997-cf3f1863d485",
       "category": "building",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0
@@ -64,7 +64,7 @@
     {
       "id": "c2450a87-bb2b-42fb-9829-8e502c54c1f4",
       "category": "text",
-      "name": "1",
+      "name": "default",
       "visible": true,
       "locked": false,
       "order": 0

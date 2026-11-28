@@ -30,6 +30,7 @@
     "delete": "Delete",
     "deletePoint": "Remove point",
     "addLayer": "Add layer",
+    "default": "Default",
     "rename": "Rename",
     "hide": "Hide / show",
     "lock": "Lock / unlock",

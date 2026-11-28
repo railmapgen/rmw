@@ -1,4 +1,7 @@
-import { CATEGORIES, type Feature, type Layer } from './model';
+import { CATEGORIES, DEFAULT_LAYER_NAME, type Feature, type Layer } from './model';
+
+export const layerDisplayName = (name: string, defaultLabel: string): string =>
+    name === DEFAULT_LAYER_NAME ? defaultLabel : name;
 
 export function groupFeaturesByLayer(features: Feature[]): Map<string, Feature[]> {
     const grouped = new Map<string, Feature[]>();

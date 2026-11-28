@@ -99,6 +99,7 @@ export const DEFAULT_POPULATION_DENSITY: PopulationDensity = 'medium';
 export const CATEGORIES = ['road', 'rail', 'river', 'terrain', 'building', 'text'] as const;
 export const LAYER_CATEGORIES = CATEGORIES;
 export type CategoryId = (typeof LAYER_CATEGORIES)[number];
+export const DEFAULT_LAYER_NAME = 'default';
 /** Publishing order is independent of the six editor groups. */
 export const SEMANTIC_CATEGORIES = [...AREA_KINDS, 'building', 'road-area', ...LINE_KINDS, 'labels'] as const;
 export const legacyCategoryOf = (kind: FeatureKind) => (kind.startsWith('label-') ? 'labels' : kind);
@@ -203,7 +204,7 @@ export function createProject(name = 'Untitled World'): Project {
     const layers = LAYER_CATEGORIES.map(category => ({
         id: uid(),
         category,
-        name: '1',
+        name: DEFAULT_LAYER_NAME,
         visible: true,
         locked: false,
         order: 0,

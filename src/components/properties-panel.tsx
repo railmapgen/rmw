@@ -27,6 +27,7 @@ import {
     type Project,
 } from '../core/model';
 import { withAutomaticCurvature } from '../core/geometry';
+import { layerDisplayName } from '../core/layer-panel';
 import {
     availableFeatureKinds,
     featureKindNameKey,
@@ -268,7 +269,7 @@ export default function PropertiesPanel({
                                     .sort((a, b) => b.order - a.order)
                                     .map(item => ({
                                         value: item.id,
-                                        label: item.name,
+                                        label: layerDisplayName(item.name, t('default')),
                                         disabled: item.locked || !item.visible,
                                     }))}
                             />

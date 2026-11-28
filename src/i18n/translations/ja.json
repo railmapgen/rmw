@@ -30,6 +30,7 @@
     "delete": "削除",
     "deletePoint": "点を削除",
     "addLayer": "レイヤーを追加",
+    "default": "デフォルト",
     "rename": "名前を変更",
     "hide": "非表示 / 表示",
     "lock": "ロック / 解除",

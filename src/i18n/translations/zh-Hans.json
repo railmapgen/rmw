@@ -30,6 +30,7 @@
     "delete": "删除",
     "deletePoint": "删点",
     "addLayer": "添加子图层",
+    "default": "默认",
     "rename": "重命名",
     "hide": "隐藏 / 显示",
     "lock": "锁定 / 解锁",

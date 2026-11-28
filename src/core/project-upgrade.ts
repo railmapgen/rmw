@@ -1,4 +1,5 @@
 import {
+    DEFAULT_LAYER_NAME,
     LAYER_CATEGORIES,
     SEMANTIC_CATEGORIES,
     categoryOf,
@@ -75,7 +76,7 @@ export function upgradeProjectLayers(project: Project): Project {
         if (usedIds.has(id)) throw new Error(`Layer ID collision during migration: ${id}`);
         usedIds.add(id);
         mapped.push({
-            layer: { id, category, name: '1', visible: true, locked: false, order: 0 },
+            layer: { id, category, name: DEFAULT_LAYER_NAME, visible: true, locked: false, order: 0 },
             position: project.layers.length,
         });
     }

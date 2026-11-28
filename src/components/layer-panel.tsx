@@ -18,7 +18,7 @@ import {
     FiUnlock,
 } from 'react-icons/fi';
 import { CATEGORIES, uid, type Layer, type Project } from '../core/model';
-import { groupFeaturesByLayer, groupLayersByCategory } from '../core/layer-panel';
+import { groupFeaturesByLayer, groupLayersByCategory, layerDisplayName } from '../core/layer-panel';
 import { categoryName } from '../i18n';
 import LayerMinimap from './layer-minimap';
 import './panels.css';
@@ -98,13 +98,15 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
         });
         setExpanded(old => new Set(old).add(category));
     };
+    const defaultLayerLabel = t('default');
     const rename = (layer: Layer) => {
         setRenaming(layer.id);
-        setNewName(layer.name);
+        setNewName(layerDisplayName(layer.name, defaultLayerLabel));
     };
     const finishRename = (id: string) => {
         const name = newName.trim();
-        if (name && name !== project.layers.find(layer => layer.id === id)?.name)
+        const current = project.layers.find(layer => layer.id === id);
+        if (name && current && name !== layerDisplayName(current.name, defaultLayerLabel))
             updateLayer(id, layer => {
                 layer.name = name;
             });
@@ -186,6 +188,7 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                         const active = layer.id === project.activeLayerId;
                                         const selected = layer.id === selectedLayer;
                                         const count = layerFeatures.get(layer.id)?.length ?? 0;
+                                        const displayName = layerDisplayName(layer.name, defaultLayerLabel);
                                         return (
                                             <div
                                                 className={`rmw-layer-row${active ? ' is-active' : ''}${selected ? ' has-selection' : ''}${!layer.visible ? ' is-hidden' : ''}`}
@@ -195,7 +198,7 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                                     project={project}
                                                     layer={layer}
                                                     features={layerFeatures.get(layer.id)}
-                                                    label={`${t('preview')} · ${categoryName(category, i18n.language)} / ${layer.name}`}
+                                                    label={`${t('preview')} · ${categoryName(category, i18n.language)} / ${displayName}`}
                                                     onSelect={() => onActiveLayer(layer.id)}
                                                 />
                                                 <div className="rmw-layer-row-main">
@@ -228,13 +231,13 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                                             onClick={() => onActiveLayer(layer.id)}
                                                             onDoubleClick={() => rename(layer)}
                                                         >
-                                                            <span>{layer.name}</span>
+                                                            <span>{displayName}</span>
                                                             <small>{count}</small>
                                                             {active && <FiCheck aria-label={t('activeLayer')} />}
                                                         </UnstyledButton>
                                                     )}
                                                     <PanelIconButton
-                                                        label={`${t('hide')} · ${layer.name}`}
+                                                        label={`${t('hide')} · ${displayName}`}
                                                         active={!layer.visible}
                                                         onClick={() =>
                                                             updateLayer(layer.id, item => {
@@ -249,7 +252,7 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                                         )}
                                                     </PanelIconButton>
                                                     <PanelIconButton
-                                                        label={`${t('lock')} · ${layer.name}`}
+                                                        label={`${t('lock')} · ${displayName}`}
                                                         active={layer.locked}
                                                         onClick={() =>
                                                             updateLayer(layer.id, item => {
@@ -264,7 +267,7 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                                         )}
                                                     </PanelIconButton>
                                                     <PanelIconButton
-                                                        label={`${t('solo')} · ${layer.name}`}
+                                                        label={`${t('solo')} · ${displayName}`}
                                                         active={solo === layer.id}
                                                         onClick={() => onSolo(solo === layer.id ? null : layer.id)}
                                                     >
@@ -273,20 +276,20 @@ export default function LayerPanel({ project, selectedId, solo, onSolo, onActive
                                                 </div>
                                                 <div className="rmw-layer-row-actions">
                                                     <PanelIconButton
-                                                        label={`${t('rename')} · ${layer.name}`}
+                                                        label={`${t('rename')} · ${displayName}`}
                                                         onClick={() => rename(layer)}
                                                     >
                                                         <FiEdit2 aria-hidden="true" />
                                                     </PanelIconButton>
                                                     <PanelIconButton
-                                                        label={`${t('up')} · ${layer.name}`}
+                                                        label={`${t('up')} · ${displayName}`}
                                                         disabled={index === 0}
                                                         onClick={() => move(layer.id, layers[index - 1].id)}
                                                     >
                                                         <FiArrowUp aria-hidden="true" />
                                                     </PanelIconButton>
                                                     <PanelIconButton
-                                                        label={`${t('down')} · ${layer.name}`}
+                                                        label={`${t('down')} · ${displayName}`}
                                                         disabled={index === layers.length - 1}
                                                         onClick={() => move(layer.id, layers[index + 1].id)}
                                                     >
