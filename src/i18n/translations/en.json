@@ -192,5 +192,11 @@
     "mapScale": "Map scale",
     "scaleMeters": "{{distance}} m",
     "scaleKilometers": "{{distance}} km",
-    "resizePanels": "Resize Layers and Properties panels"
+    "resizePanels": "Resize Layers and Properties panels",
+    "subscription": {
+        "required": "Subscribe to {{subscription}} to unlock this feature.",
+        "included": "This feature is included in your {{subscription}} subscription.",
+        "redeem": "Click to redeem a subscription.",
+        "redeemNamed": "Redeem {{subscription}}"
+    }
 }

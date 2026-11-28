@@ -192,5 +192,11 @@
     "mapScale": "比例尺",
     "scaleMeters": "{{distance}} 公尺",
     "scaleKilometers": "{{distance}} 公里",
-    "resizePanels": "調整圖層與物件詳細資料面板高度"
+    "resizePanels": "調整圖層與物件詳細資料面板高度",
+    "subscription": {
+        "required": "訂閱「{{subscription}}」即可解鎖此功能。",
+        "included": "你的「{{subscription}}」訂閱已包含此功能。",
+        "redeem": "點擊前往兌換訂閱。",
+        "redeemNamed": "兌換{{subscription}}"
+    }
 }
