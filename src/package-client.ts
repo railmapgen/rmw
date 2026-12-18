@@ -1,3 +1,4 @@
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import type { exportPackage } from './package';
 import type { Project } from './core/model';
 import { PREVIEW_STYLE_CSS, renderFeaturesMarkup } from './render/svg';
@@ -51,10 +52,5 @@ export async function buildPackage(project: Project) {
     });
 }
 export function download(blob: Blob, name: string) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    return rmgRuntime.downloadBlobAs(name, blob);
 }
