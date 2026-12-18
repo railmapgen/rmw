@@ -1,6 +1,6 @@
 {
-    "component": "rmw",
-    "version": "0.1.0",
-    "environment": "DEV",
-    "instance": "localhost"
+  "component": "rmw",
+  "version": "0.1.3",
+  "environment": "PRD",
+  "instance": "GitHub"
 }
