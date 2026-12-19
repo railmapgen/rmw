@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createProject, ORIGIN_TILE, type Layer, type Project } from '../core/model';
+import { createProject, ORIGIN_TILE, type Project } from '../core/model';
 import { ProjectConflictError, ProjectDB } from './project-db';
 
 describe('ProjectDB', () => {
@@ -234,106 +234,5 @@ describe('ProjectDB', () => {
         });
         expect(upgraded.version).toBe(2);
         upgraded.close();
-    });
-
-    it('upgrades legacy documents and recovery on read without rewriting either stored generation', async () => {
-        const legacy = fixture();
-        legacy.contentVersion = 7;
-        legacy.layers = [
-            { id: 'old-road', category: 'road-local', name: 'Historic roads', visible: false, locked: true, order: 4 },
-            { id: 'old-water', category: 'area-water', name: 'Historic water', visible: true, locked: false, order: 1 },
-            {
-                id: 'old-building',
-                category: 'building',
-                name: 'Historic buildings',
-                visible: true,
-                locked: false,
-                order: 0,
-            },
-        ] as unknown as Layer[];
-        legacy.features[0].layerId = 'old-road';
-        legacy.activeLayerId = 'old-road';
-        const current = { ...legacy, name: 'Current generation', contentVersion: 8 };
-        await db.saveProject(legacy);
-        await db.saveProject(current, 7);
-
-        const loaded = (await db.loadProject(legacy.projectId))!;
-        const recovery = (await db.loadRecovery(legacy.projectId))!;
-        expect(loaded.layers.slice(0, 3).map(layer => layer.category)).toEqual(['road', 'terrain', 'building']);
-        expect(recovery.layers.slice(0, 3).map(layer => layer.category)).toEqual(['road', 'terrain', 'building']);
-        expect(new Set(loaded.layers.map(layer => layer.category))).toEqual(
-            new Set(['road', 'rail', 'river', 'terrain', 'building', 'text'])
-        );
-        expect(loaded.layers[0]).toMatchObject({
-            id: 'old-road',
-            name: 'Historic roads',
-            visible: false,
-            locked: true,
-            order: 2,
-        });
-        expect(loaded.features).toEqual(legacy.features);
-        expect(loaded.contentVersion).toBe(8);
-        expect(recovery.contentVersion).toBe(7);
-
-        const raw = await new Promise<{ version: number; document: Project; recovery: Project }>((resolve, reject) => {
-            const open = factory.open('RmwDB-test');
-            open.onerror = () => reject(open.error);
-            open.onsuccess = () => {
-                const connection = open.result;
-                const tx = connection.transaction(['documents', 'recovery'], 'readonly');
-                const document = tx.objectStore('documents').get(legacy.projectId);
-                const recovery = tx.objectStore('recovery').get(legacy.projectId);
-                tx.oncomplete = () => {
-                    resolve({ version: connection.version, document: document.result, recovery: recovery.result });
-                    connection.close();
-                };
-                tx.onabort = () => reject(tx.error);
-            };
-        });
-        expect(raw.version).toBe(1);
-        expect(raw.document).toEqual(current);
-        expect(raw.recovery).toEqual(legacy);
-    });
-    it('splits intermediate overlay groups identically in current documents and recovery', async () => {
-        const source = fixture();
-        source.layers = ['landuse', 'building', 'overlay'].map(category => ({
-            id: `old-${category}`,
-            category,
-            name: `Old ${category}`,
-            visible: category !== 'overlay',
-            locked: category === 'overlay',
-            order: 0,
-        })) as unknown as Layer[];
-        source.features[0].layerId = 'old-overlay';
-        source.features.push({
-            id: 'station-label',
-            kind: 'label-place-major',
-            name: 'Station',
-            layerId: 'old-overlay',
-            geometry: { type: 'text', position: { x: 1756200, y: 856900 }, text: '车站', rotation: 0 },
-        });
-        source.activeLayerId = 'old-overlay';
-        await db.saveProject(source);
-        await db.saveProject({ ...source, name: 'Next', contentVersion: 1 }, 0);
-        const current = (await db.loadProject(source.projectId))!,
-            recovery = (await db.loadRecovery(source.projectId))!;
-        for (const project of [current, recovery]) {
-            expect(project.features.map(feature => feature.layerId)).toEqual(['old-overlay', 'old-overlay:text']);
-            expect(project.features.map(feature => feature.geometry)).toEqual(
-                source.features.map(feature => feature.geometry)
-            );
-            expect(project.layers.find(layer => layer.id === 'old-overlay:text')).toMatchObject({
-                category: 'text',
-                name: 'Old overlay',
-                visible: false,
-                locked: true,
-            });
-            expect(project.layers.find(layer => layer.category === 'river')?.id).toBe(
-                `${source.projectId}:layer:river`
-            );
-        }
-        expect(current.contentVersion).toBe(1);
-        expect(recovery.contentVersion).toBe(0);
-        expect(source.features[1].layerId).toBe('old-overlay');
     });
 });

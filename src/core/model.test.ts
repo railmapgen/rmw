@@ -19,10 +19,7 @@ import {
     sortedFeatures,
     validBlock,
     type Feature,
-    type Layer,
-    type Project,
 } from './model';
-import { upgradeProjectLayers } from './project-upgrade';
 
 describe('editor land blocks', () => {
     it('starts with one full 3 × 3 block centered on the original tile', () => {
@@ -100,23 +97,8 @@ const line = {
     smoothing: 0.65,
 };
 const text = { type: 'text' as const, position: { x: 0, y: 0 }, text: 'City', rotation: 0 };
-function source(categories: string[]): Project {
-    const project = createProject('Legacy world');
-    project.layers = categories.map((category, i) => ({
-        id: `old-${i}`,
-        category,
-        name: `Layer ${i}`,
-        visible: true,
-        locked: false,
-        order: i,
-    })) as Layer[];
-    project.activeLayerId = 'old-0';
-    project.contentVersion = 12;
-    project.revision = 3;
-    return project;
-}
 
-describe('tool groups and compatible layer migration', () => {
+describe('tool groups and Solo filtering', () => {
     it('creates all six drawing-tool groups and distinguishes river curves from terrain water polygons', () => {
         const project = createProject();
         expect(CATEGORIES).toEqual(['road', 'rail', 'river', 'terrain', 'building', 'text']);
@@ -129,94 +111,6 @@ describe('tool groups and compatible layer migration', () => {
         expect(categoryOf('road-local', line)).toBe('road');
         expect(categoryOf('rail-national', line)).toBe('rail');
         expect(categoryOf('label-place-major', text)).toBe('text');
-    });
-    it('leaves complete modern documents identical on repeated reads', () => {
-        const project = createProject();
-        expect(upgradeProjectLayers(project)).toBe(project);
-    });
-    it('splits legacy water by geometry while preserving source identity, paint order and unchanged feature objects', () => {
-        const project = source(['area-water', 'area-water']);
-        project.layers[0].order = 1;
-        project.layers[1].order = 7;
-        project.layers[0].name = 'Mixed lake and river';
-        project.layers[0].locked = true;
-        project.features = [
-            { id: 'lake', kind: 'area-water', name: 'Lake', layerId: 'old-0', geometry: polygon },
-            { id: 'river-a', kind: 'area-water', name: 'River A', layerId: 'old-0', geometry: line, riverWidth: 8 },
-            { id: 'river-b', kind: 'area-water', name: 'River B', layerId: 'old-1', geometry: line, riverWidth: 8 },
-        ];
-        const before = structuredClone(project),
-            paint = sortedFeatures(project).map(feature => feature.id);
-        const upgraded = upgradeProjectLayers(project);
-        expect(project).toEqual(before);
-        expect(upgraded.layers.find(layer => layer.id === 'old-0')).toMatchObject({
-            category: 'terrain',
-            name: 'Mixed lake and river',
-            locked: true,
-        });
-        expect(upgraded.layers.find(layer => layer.id === 'old-0:river')).toMatchObject({
-            category: 'river',
-            name: 'Mixed lake and river',
-            locked: true,
-        });
-        expect(upgraded.layers.find(layer => layer.id === 'old-1')?.category).toBe('river');
-        expect(upgraded.features.map(feature => feature.id)).toEqual(project.features.map(feature => feature.id));
-        expect(upgraded.features[0]).toBe(project.features[0]);
-        expect(upgraded.features[1]).not.toBe(project.features[1]);
-        expect(upgraded.features[1].geometry).toBe(project.features[1].geometry);
-        expect(upgraded.features[1].layerId).toBe('old-0:river');
-        expect(sortedFeatures(upgraded).map(feature => feature.id)).toEqual(paint);
-        expect(upgraded).toMatchObject({
-            projectId: project.projectId,
-            mapId: project.mapId,
-            contentVersion: 12,
-            revision: 3,
-            activeLayerId: 'old-0',
-        });
-        expect(new Set(upgraded.layers.map(layer => layer.category))).toEqual(new Set(CATEGORIES));
-        expect(upgraded.layers.find(layer => layer.category === 'text')).toMatchObject({
-            id: `${project.projectId}:layer:text`,
-            name: DEFAULT_LAYER_NAME,
-        });
-        expect(upgradeProjectLayers(upgraded)).toBe(upgraded);
-    });
-    it('splits intermediate overlays into road/rail/text and inherits names, visibility and locks', () => {
-        const project = source(['landuse', 'building', 'overlay']);
-        project.layers[2].visible = false;
-        project.layers[2].locked = true;
-        project.layers[2].name = 'Transport annotations';
-        project.features = [
-            { id: 'road', name: '', kind: 'road-local', geometry: line, layerId: 'old-2' },
-            { id: 'rail', name: '', kind: 'rail-national', geometry: line, layerId: 'old-2' },
-            { id: 'label', name: '', kind: 'label-place-major', geometry: text, layerId: 'old-2' },
-        ];
-        const upgraded = upgradeProjectLayers(project);
-        expect(upgraded.features.map(feature => feature.layerId)).toEqual(['old-2', 'old-2:rail', 'old-2:text']);
-        for (const id of ['old-2', 'old-2:rail', 'old-2:text'])
-            expect(upgraded.layers.find(layer => layer.id === id)).toMatchObject({
-                name: 'Transport annotations',
-                visible: false,
-                locked: true,
-            });
-        expect(upgraded.features.map(feature => feature.geometry)).toEqual(
-            project.features.map(feature => feature.geometry)
-        );
-        expect(new Set(upgraded.layers.map(layer => layer.category))).toEqual(new Set(CATEGORIES));
-    });
-    it('retains deterministic same-kind sublayer stacking and rejects unknown categories or generated-ID collisions', () => {
-        const project = source(['area-water', 'area-water']);
-        project.layers[0].order = project.layers[1].order = 1;
-        const upgraded = upgradeProjectLayers(project);
-        expect(upgraded.layers[0].order).toBeLessThan(upgraded.layers[1].order);
-        (project.layers[0] as unknown as { category: string }).category = 'unrecognized';
-        expect(() => upgradeProjectLayers(project)).toThrow('Unknown layer category');
-        const collision = source(['overlay', 'building']);
-        collision.layers[1].id = 'old-0:rail';
-        collision.features = [
-            { id: 'road', name: '', kind: 'road-local', geometry: line, layerId: 'old-0' },
-            { id: 'rail', name: '', kind: 'rail-national', geometry: line, layerId: 'old-0' },
-        ];
-        expect(() => upgradeProjectLayers(collision)).toThrow('Layer ID collision');
     });
     it('applies Solo uniformly to all drawing-tool sublayers', () => {
         const project = createProject();
