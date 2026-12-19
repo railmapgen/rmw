@@ -34,6 +34,20 @@ function projectWithFeatures(): Project {
             },
         },
         {
+            id: 'motorway-1',
+            name: 'G2 Expressway',
+            kind: 'road-motorway',
+            layerId: roadLayer.id,
+            geometry: {
+                type: 'freeform',
+                smoothing: 0,
+                points: [
+                    { x: originX + 100, y: originY + 150 },
+                    { x: originX + 320, y: originY + 150 },
+                ],
+            },
+        },
+        {
             id: 'rail-1',
             name: '',
             kind: 'rail-metro',
@@ -97,6 +111,10 @@ describe('export-image SVG builder and watermark', () => {
         expect(svgString).toContain('width="768" height="768" viewBox="0 0 768 768"');
         expect(svgString).toContain('<clipPath id="rmw-owned-plots">');
         expect(svgString).toContain('fill="#f8f6f0"');
+        expect(svgString).toContain('class="road road-motorway casing"');
+        expect(svgString).toContain('stroke="#d18a52" stroke-width="2.8"');
+        expect(svgString).toContain('stroke="#f2b37e" stroke-width="1.8"');
+        expect(svgString).toContain('class="labels label-road-motorway"');
         expect(svgString).toContain('stroke-dasharray="2 2"');
         expect(svgString).toContain('paint-order="stroke fill"');
         expect(svgString).not.toContain('<style>');
