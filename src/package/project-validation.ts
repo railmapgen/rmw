@@ -4,12 +4,9 @@ import {
     LAYER_CATEGORIES,
     LINE_KINDS,
     POPULATION_DENSITIES,
-    SEMANTIC_CATEGORIES,
     categoryOf,
-    legacyCategoryOf,
     type Project,
 } from '../core/model';
-import { INTERMEDIATE_LAYER_CATEGORIES, upgradeProjectLayers } from '../core/project-upgrade';
 import { validTile } from './codecs';
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,11 +61,7 @@ export function validateProject(value: unknown): Project {
     }
     assert(Array.isArray(source.layers) && source.layers.length > 0, 'Project layers are required');
     const layers = new Map<string, string>();
-    const knownCategories = new Set<string>([
-        ...LAYER_CATEGORIES,
-        ...SEMANTIC_CATEGORIES,
-        ...INTERMEDIATE_LAYER_CATEGORIES,
-    ]);
+    const knownCategories = new Set<string>(LAYER_CATEGORIES);
     for (const value of source.layers) {
         const layer = record(value);
         assert(nonempty(layer.id) && !layers.has(layer.id), 'Invalid or duplicate layer ID');
@@ -82,23 +75,7 @@ export function validateProject(value: unknown): Project {
         );
         layers.set(layer.id, layer.category);
     }
-    const belongsTo = (categories: readonly string[]) =>
-        [...layers.values()].every(category => categories.includes(category));
-    const layout = belongsTo(LAYER_CATEGORIES)
-        ? 'modern'
-        : belongsTo(INTERMEDIATE_LAYER_CATEGORIES)
-          ? 'intermediate'
-          : belongsTo(SEMANTIC_CATEGORIES)
-            ? 'legacy'
-            : undefined;
-    assert(layout, 'Mixed legacy and current layer categories');
-    const requiredCategories =
-        layout === 'modern'
-            ? LAYER_CATEGORIES
-            : layout === 'intermediate'
-              ? INTERMEDIATE_LAYER_CATEGORIES
-              : SEMANTIC_CATEGORIES;
-    for (const category of requiredCategories)
+    for (const category of LAYER_CATEGORIES)
         assert([...layers.values()].includes(category), `Missing default category ${category}`);
     assert(typeof source.activeLayerId === 'string' && layers.has(source.activeLayerId), 'Invalid active layer');
     assert(Array.isArray(source.features), 'Project features are required');
@@ -125,16 +102,7 @@ export function validateProject(value: unknown): Project {
             }
         }
         const kind = feature.kind as Project['features'][number]['kind'];
-        const expectedCategory =
-            layout === 'legacy'
-                ? legacyCategoryOf(kind)
-                : layout === 'intermediate'
-                  ? kind === 'building'
-                      ? 'building'
-                      : kind.startsWith('label-') || (LINE_KINDS as readonly string[]).includes(kind)
-                        ? 'overlay'
-                        : 'landuse'
-                  : categoryOf(kind, geometry as unknown as Project['features'][number]['geometry']);
+        const expectedCategory = categoryOf(kind, geometry as unknown as Project['features'][number]['geometry']);
         assert(
             typeof feature.layerId === 'string' && layers.get(feature.layerId) === expectedCategory,
             'Feature category does not match its layer'
@@ -243,5 +211,5 @@ export function validateProject(value: unknown): Project {
     }
     const view = record(source.view);
     assert(finite(view.x) && finite(view.y) && finite(view.scale) && view.scale > 0, 'Invalid project view');
-    return upgradeProjectLayers(source as unknown as Project);
+    return source as unknown as Project;
 }

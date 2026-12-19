@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Adapted from railmapgen/rmp src/map/map-style.ts. Copyright RMP contributors.
-import { BUILDING_STROKE_WIDTH, DEFAULT_LINE_WIDTHS } from '../core/feature-width';
+import { BUILDING_STROKE_WIDTH, DEFAULT_LINE_DETAIL_WIDTHS, DEFAULT_LINE_WIDTHS } from '../core/feature-width';
 export type MapRoadKind = 'path' | 'local' | 'collector' | 'arterial';
 export type MapRailKind = 'metro' | 'national';
 export const MAP_LABEL_GROUPS = [
@@ -337,13 +337,13 @@ export const compileMapStyleCss = (style: MapStyle) => {
 [data-map-layer] .rmp-map-tile .road-arterial.detail { stroke: ${arterial.color}; }
 [data-map-layer] .rmp-map-tile .road-area { fill: ${local.color}; }
 
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-path.detail { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['road-path'], path.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-path.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['road-path'], path.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-local.casing { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['road-local'], local.widthScale)}; }
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-local.detail { stroke-width: ${scaled(0.6, local.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-local.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['road-local'], local.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-collector.casing { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['road-collector'], collector.widthScale)}; }
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-collector.detail { stroke-width: ${scaled(0.9, collector.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-collector.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['road-collector'], collector.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-arterial.casing { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['road-arterial'], arterial.widthScale)}; }
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-arterial.detail { stroke-width: ${scaled(1.2, arterial.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .road-arterial.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['road-arterial'], arterial.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="overview"] .road-arterial.casing { stroke-width: ${scaled(1.4, arterial.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="overview"] .road-arterial.detail { stroke-width: ${scaled(0.8, arterial.widthScale)}; }
 
@@ -352,9 +352,9 @@ export const compileMapStyleCss = (style: MapStyle) => {
 [data-map-layer] .rmp-map-tile .rail-metro.casing { stroke: ${style.rails.metro.color}; }
 [data-map-layer] .rmp-map-tile .rail-national.casing { stroke: ${style.rails.national.color}; }
 [data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-metro.casing { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['rail-metro'], style.rails.metro.widthScale)}; }
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-metro.detail { stroke-width: ${scaled(0.55, style.rails.metro.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-metro.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['rail-metro'], style.rails.metro.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-national.casing { stroke-width: ${scaled(DEFAULT_LINE_WIDTHS['rail-national'], style.rails.national.widthScale)}; }
-[data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-national.detail { stroke-width: ${scaled(0.55, style.rails.national.widthScale)}; }
+[data-map-layer] .rmp-map-tile[data-level="zoomed"] .rail-national.detail { stroke-width: ${scaled(DEFAULT_LINE_DETAIL_WIDTHS['rail-national'], style.rails.national.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="overview"] .rail-national.casing { stroke-width: ${scaled(0.9, style.rails.national.widthScale)}; }
 [data-map-layer] .rmp-map-tile[data-level="overview"] .rail-national.detail { stroke-width: ${scaled(0.4, style.rails.national.widthScale)}; }
 

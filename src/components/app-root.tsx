@@ -421,10 +421,7 @@ export default function App() {
             const result = await importPackage(blob);
             if (sequence !== importSequence.current) return;
             if (!result.report.valid) throw new Error(result.report.errors.join('; '));
-            if (result.project) {
-                await editor.open({ ...result.project, projectId: uid(), contentVersion: 0 });
-                notify(t('importCopy'));
-            } else if (result.preview) {
+            if (result.preview) {
                 select(null);
                 setPreview(result.preview);
                 notify(t('readOnly'));

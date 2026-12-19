@@ -1,8 +1,8 @@
-import { BUILDING_STROKE_WIDTH, DEFAULT_LINE_WIDTHS } from '../core/feature-width';
+import { BUILDING_STROKE_WIDTH, DEFAULT_LINE_DETAIL_WIDTHS, DEFAULT_LINE_WIDTHS } from '../core/feature-width';
 import { formatCoordinate as n, geometryPath, intersectsBounds, riverPolygons, type Bounds } from '../core/geometry';
 import { featureLabels, featureRenderBounds, labelKindForFeature } from '../core/labels';
 import { sortedFeatures, type Feature, type Point, type Project } from '../core/model';
-import { DEFAULT_MAP_STYLE, type MapLabelKind } from './map-style';
+import { DEFAULT_MAP_STYLE, type MapLabelKind, type MapRailKind, type MapRoadKind } from './map-style';
 import { escapeXml } from './svg';
 
 export type SvgExportVersion = 1.1 | 2;
@@ -70,35 +70,24 @@ export function getRmwWatermarkUrl(origin?: string): string {
 }
 
 function strokeAttributesForLine(kind: string, pass: 'casing' | 'detail'): string | null {
-    const { roads, rails } = DEFAULT_MAP_STYLE;
-    if (kind === 'road-path') {
-        if (pass === 'casing') return null;
-        return `fill="none" stroke="${roads.path.color}" stroke-width="${DEFAULT_LINE_WIDTHS['road-path']}" stroke-linecap="round" stroke-linejoin="round"`;
+    const casingWidth = DEFAULT_LINE_WIDTHS[kind];
+    const detailWidth = DEFAULT_LINE_DETAIL_WIDTHS[kind];
+    if (casingWidth === undefined || detailWidth === undefined) return null;
+
+    if (kind.startsWith('road-')) {
+        const road = DEFAULT_MAP_STYLE.roads[kind.slice(5) as MapRoadKind];
+        if (!road) return null;
+        if (kind === 'road-path' && pass === 'casing') return null;
+        const stroke = pass === 'casing' ? road.casingColor : road.color;
+        const width = pass === 'casing' ? casingWidth : detailWidth;
+        return `fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"`;
     }
-    if (kind === 'road-local') {
+    if (kind.startsWith('rail-')) {
+        const rail = DEFAULT_MAP_STYLE.rails[kind.slice(5) as MapRailKind];
+        if (!rail) return null;
         return pass === 'casing'
-            ? `fill="none" stroke="${roads.local.casingColor}" stroke-width="${DEFAULT_LINE_WIDTHS['road-local']}" stroke-linecap="round" stroke-linejoin="round"`
-            : `fill="none" stroke="${roads.local.color}" stroke-width="0.6" stroke-linecap="round" stroke-linejoin="round"`;
-    }
-    if (kind === 'road-collector') {
-        return pass === 'casing'
-            ? `fill="none" stroke="${roads.collector.casingColor}" stroke-width="${DEFAULT_LINE_WIDTHS['road-collector']}" stroke-linecap="round" stroke-linejoin="round"`
-            : `fill="none" stroke="${roads.collector.color}" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"`;
-    }
-    if (kind === 'road-arterial') {
-        return pass === 'casing'
-            ? `fill="none" stroke="${roads.arterial.casingColor}" stroke-width="${DEFAULT_LINE_WIDTHS['road-arterial']}" stroke-linecap="round" stroke-linejoin="round"`
-            : `fill="none" stroke="${roads.arterial.color}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"`;
-    }
-    if (kind === 'rail-metro') {
-        return pass === 'casing'
-            ? `fill="none" stroke="${rails.metro.color}" stroke-width="${DEFAULT_LINE_WIDTHS['rail-metro']}" stroke-linecap="round" stroke-linejoin="round"`
-            : `fill="none" stroke="#f8f5ef" stroke-width="0.55" stroke-dasharray="2 2" stroke-linecap="round" stroke-linejoin="round"`;
-    }
-    if (kind === 'rail-national') {
-        return pass === 'casing'
-            ? `fill="none" stroke="${rails.national.color}" stroke-width="${DEFAULT_LINE_WIDTHS['rail-national']}" stroke-linecap="round" stroke-linejoin="round"`
-            : `fill="none" stroke="#f8f5ef" stroke-width="0.55" stroke-dasharray="2 2" stroke-linecap="round" stroke-linejoin="round"`;
+            ? `fill="none" stroke="${rail.color}" stroke-width="${casingWidth}" stroke-linecap="round" stroke-linejoin="round"`
+            : `fill="none" stroke="#f8f5ef" stroke-width="${detailWidth}" stroke-dasharray="2 2" stroke-linecap="round" stroke-linejoin="round"`;
     }
     return null;
 }

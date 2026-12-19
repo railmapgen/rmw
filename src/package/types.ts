@@ -7,8 +7,8 @@ export interface MapPackageMetadata {
     revision: number;
     name: string;
     coordinateProfile: 'rmp-webmercator-z13-v1';
-    svgProfile: 'rmp-svg-tile-v1';
-    styleProfile: 'rmp-semantic-z13-v1';
+    svgProfile: 'rmp-svg-tile-v2';
+    styleProfile: 'rmp-semantic-z13-v2';
     manifest: 'manifest.json';
     bounds: [number, number, number, number];
     defaultView: { center: [number, number]; zoom: number };
@@ -16,7 +16,6 @@ export interface MapPackageMetadata {
     author?: string;
     attributionUrl?: string;
     thumbnail?: string;
-    editor?: { app: 'rmw'; formatVersion: 1; project: 'project/rmw.json' };
 }
 export interface MapManifest {
     formatVersion: 4;
