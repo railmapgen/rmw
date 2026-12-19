@@ -112,8 +112,8 @@ describe('export-image SVG builder and watermark', () => {
         expect(svgString).toContain('<clipPath id="rmw-owned-plots">');
         expect(svgString).toContain('fill="#f8f6f0"');
         expect(svgString).toContain('class="road road-motorway casing"');
-        expect(svgString).toContain('stroke="#c96a7a" stroke-width="2.8"');
-        expect(svgString).toContain('stroke="#eba2ae" stroke-width="1.8"');
+        expect(svgString).toContain('stroke="#d18a52" stroke-width="2.8"');
+        expect(svgString).toContain('stroke="#f2b37e" stroke-width="1.8"');
         expect(svgString).toContain('class="labels label-road-motorway"');
         expect(svgString).toContain('stroke-dasharray="2 2"');
         expect(svgString).toContain('paint-order="stroke fill"');
