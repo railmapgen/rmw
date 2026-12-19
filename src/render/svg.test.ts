@@ -59,6 +59,34 @@ describe('semantic z13 tiles', () => {
             'detail',
         ]);
     });
+    it('renders road-motorway above road-arterial with motorway label semantics', () => {
+        const p = createProject(),
+            tile = p.tiles[0],
+            x = tile.x * 256,
+            y = tile.y * 256,
+            layer = p.layers.find(l => l.category === 'road')!;
+        const makeRoad = (id: string, kind: Feature['kind'], name: string): Feature => ({
+            id,
+            name,
+            kind,
+            layerId: layer.id,
+            geometry: {
+                type: 'freeform',
+                smoothing: 0,
+                points: [
+                    { x: x + 10, y: y + 100 },
+                    { x: x + 200, y: y + 100 },
+                ],
+            },
+        });
+        p.features = [makeRoad('m1', 'road-motorway', 'G15'), makeRoad('a1', 'road-arterial', 'Main')];
+        const svg = generateTileSvg(p, tile);
+        expect(svg).toContain('class="road road-motorway casing"');
+        expect(svg).toContain('class="road road-motorway detail"');
+        expect(svg).toContain('class="labels label-road-motorway"');
+        expect(svg.indexOf('road road-arterial detail')).toBeLessThan(svg.indexOf('road road-motorway casing'));
+        expect(svg.indexOf('road road-motorway casing')).toBeLessThan(svg.indexOf('road road-motorway detail'));
+    });
     it('copies the same rotated Chinese label across a tile boundary without injecting markup', () => {
         const p = createProject(),
             tile = p.tiles[0],

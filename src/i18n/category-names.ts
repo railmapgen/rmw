@@ -26,6 +26,7 @@ const names: Record<string, readonly [string, string, string, string, string]> =
     'road-local': ['Local roads', '普通道路', '一般道路', '一般道路', '일반도로'],
     'road-collector': ['Collector roads', '次干路', '次幹道', '補助幹線道路', '보조간선도로'],
     'road-arterial': ['Arterial roads', '主干路', '主幹道', '幹線道路', '간선도로'],
+    'road-motorway': ['Expressways', '高速公路', '高速公路', '高速道路', '고속도로'],
     'rail-metro': ['Metro', '城市轨道', '都市軌道', '都市鉄道', '도시철도'],
     'rail-national': ['National rail', '国铁', '國鐵', '一般鉄道', '일반철도'],
     labels: ['Labels', '文字标注', '文字標註', 'ラベル', '라벨'],

@@ -1,5 +1,6 @@
 import polygonClipping, { type MultiPolygon as ClippingMultiPolygon } from 'polygon-clipping';
 import RBush from 'rbush';
+import { DEFAULT_LINE_WIDTHS } from './feature-width';
 import type { Anchor, CurveHandles, Feature, Geometry, MultiPolygon, Point } from './model';
 
 export interface Bounds {
@@ -458,7 +459,7 @@ export function geometryBounds(feature: Feature): Bounds {
         : feature.kind === 'building'
           ? 0.5
           : feature.kind.startsWith('road-') || feature.kind.startsWith('rail-')
-            ? 4
+            ? Math.max(4, (DEFAULT_LINE_WIDTHS[feature.kind] ?? 2) * 2)
             : 0;
     return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
 }
@@ -555,7 +556,7 @@ export function hitTestFeature(feature: Feature, point: Point, tolerance = 3): b
                 )
         );
     const samples = sampleGeometry(g, Math.max(0.25, tolerance / 2)),
-        radius = Math.max(tolerance, (feature.riverWidth ?? 0) / 2);
+        radius = Math.max(tolerance, (feature.riverWidth ?? DEFAULT_LINE_WIDTHS[feature.kind] ?? 0) / 2);
     return samples.some((p, i) => i > 0 && segmentDistance(point, samples[i - 1], p) <= radius);
 }
 
