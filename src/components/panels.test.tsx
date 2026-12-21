@@ -145,7 +145,7 @@ const classificationCases: {
         group: 'road',
         kind: 'road-arterial',
         geometry: automaticGeometry,
-        allowed: ['road-path', 'road-local', 'road-collector', 'road-arterial'],
+        allowed: ['road-path', 'road-local', 'road-collector', 'road-arterial', 'road-trunk', 'road-motorway'],
         target: 'road-local',
         targetLabel: 'road-local',
     },

@@ -88,12 +88,26 @@ describe('RMP v2 publication packages', () => {
         const input = exampleProject();
         input.layers.find(layer => layer.category === 'terrain')!.order = 100;
         const building = input.features.find(feature => feature.kind === 'building')!;
-        input.features.push({
-            ...building,
-            id: 'example-plaza',
-            kind: 'road-area',
-            layerId: input.layers.find(layer => layer.category === 'terrain')!.id,
-        });
+        input.features.push(
+            {
+                ...building,
+                id: 'example-plaza',
+                kind: 'road-area',
+                layerId: input.layers.find(layer => layer.category === 'terrain')!.id,
+            },
+            {
+                ...input.features.find(feature => feature.kind === 'road-arterial')!,
+                id: 'example-trunk',
+                name: '示例快速路',
+                kind: 'road-trunk',
+            },
+            {
+                ...input.features.find(feature => feature.kind === 'road-arterial')!,
+                id: 'example-motorway',
+                name: '示例高速',
+                kind: 'road-motorway',
+            }
+        );
         input.features.reverse();
         const exported = await exportPackage(input);
         const svg = (await importPackage(exported.blob)).preview!.tiles[0].svg;
@@ -103,6 +117,10 @@ describe('RMP v2 publication packages', () => {
             'class="road-area"',
             'road road-arterial casing',
             'road road-arterial detail',
+            'road road-trunk casing',
+            'road road-trunk detail',
+            'road road-motorway casing',
+            'road road-motorway detail',
             'rail rail-national casing',
             'rail rail-national detail',
             'labels label-area-water',

@@ -9,7 +9,7 @@ describe('semantic SVG v2 allowlist', () => {
         expect(() =>
             validateSvg(
                 svg(
-                    '<g transform="translate(-256 0)"><path class="area-water" d="M0 0 L10 0 L10 10 Z"/><path class="road road-arterial casing" d="M0 5 L20 5"/></g><text class="labels label-area-water" x="20" y="30"><tspan x="20" dy="-0.6em">示例</tspan><tspan x="20" dy="1.2em">湖泊</tspan></text>'
+                    '<g transform="translate(-256 0)"><path class="area-water" d="M0 0 L10 0 L10 10 Z"/><path class="road road-trunk casing" d="M0 3 L20 3"/><path class="road road-motorway detail" d="M0 5 L20 5"/></g><text class="labels label-area-water" x="20" y="30"><tspan x="20" dy="-0.6em">示例</tspan><tspan x="20" dy="1.2em">湖泊</tspan></text>'
                 ),
                 tile
             )

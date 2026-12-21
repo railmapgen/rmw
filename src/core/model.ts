@@ -61,6 +61,8 @@ export const LINE_KINDS = [
     'road-local',
     'road-collector',
     'road-arterial',
+    'road-trunk',
+    'road-motorway',
     'rail-metro',
     'rail-national',
 ] as const;
