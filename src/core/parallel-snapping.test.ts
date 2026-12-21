@@ -95,7 +95,8 @@ describe('parallel snapping', () => {
     it('uses source and target outer widths and scales the gap with the drawing width', () => {
         expect(parallelSnapRadius(source)).toBe(1);
         expect(parallelSnapRadius({ kind: 'road-arterial' })).toBe(1.5);
-        expect(parallelSnapRadius({ kind: 'road-motorway' })).toBeCloseTo(2.1);
+        expect(parallelSnapRadius({ kind: 'road-trunk' })).toBeCloseTo(1.725);
+        expect(parallelSnapRadius({ kind: 'road-motorway' })).toBeCloseTo(1.95);
         expect(parallelSnapRadius({ kind: 'rail-metro' })).toBe(1.1);
         expect(parallelSnapRadius({ kind: 'area-water', riverWidth: 20 })).toBe(15);
         expect(

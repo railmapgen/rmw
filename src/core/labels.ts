@@ -5,8 +5,7 @@ export function labelKindForFeature(feature: Feature): LabelKind {
     const kind = feature.kind;
     if (kind.startsWith('label-')) return kind.slice(6) as LabelKind;
     if (kind.startsWith('landuse-')) return `area-${kind.slice(8)}` as LabelKind;
-    if (kind === 'road-motorway') return 'road-motorway';
-    if (kind === 'road-arterial') return 'road-arterial';
+    if (kind === 'road-motorway' || kind === 'road-trunk' || kind === 'road-arterial') return 'road-arterial';
     if (kind.startsWith('road-')) return 'road-collector';
     if (kind === 'rail-metro') return 'transport-metro';
     if (kind === 'rail-national') return 'transport-rail';

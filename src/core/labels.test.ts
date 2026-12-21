@@ -36,7 +36,8 @@ describe('object name labels', () => {
         if (reversed.geometry.type === 'freeform') reversed.geometry.points.reverse();
         expect(Math.abs(defaultFeatureLabel(reversed).rotation)).toBeCloseTo(90);
         expect(labelKindForFeature(road())).toBe('road-collector');
-        expect(labelKindForFeature({ ...road(), kind: 'road-motorway' })).toBe('road-motorway');
+        expect(labelKindForFeature({ ...road(), kind: 'road-trunk' })).toBe('road-arterial');
+        expect(labelKindForFeature({ ...road(), kind: 'road-motorway' })).toBe('road-arterial');
     });
     it('places an area name inside a concave region, outside holes', () => {
         const feature: Feature = {

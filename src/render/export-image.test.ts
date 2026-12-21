@@ -34,6 +34,20 @@ function projectWithFeatures(): Project {
             },
         },
         {
+            id: 'trunk-1',
+            name: 'Ring Trunk',
+            kind: 'road-trunk',
+            layerId: roadLayer.id,
+            geometry: {
+                type: 'freeform',
+                smoothing: 0,
+                points: [
+                    { x: originX + 100, y: originY + 135 },
+                    { x: originX + 320, y: originY + 135 },
+                ],
+            },
+        },
+        {
             id: 'motorway-1',
             name: 'G2 Expressway',
             kind: 'road-motorway',
@@ -111,10 +125,13 @@ describe('export-image SVG builder and watermark', () => {
         expect(svgString).toContain('width="768" height="768" viewBox="0 0 768 768"');
         expect(svgString).toContain('<clipPath id="rmw-owned-plots">');
         expect(svgString).toContain('fill="#f8f6f0"');
+        expect(svgString).toContain('class="road road-trunk casing"');
+        expect(svgString).toContain('stroke="#d97c60" stroke-width="2.3"');
+        expect(svgString).toContain('stroke="#f9b29c" stroke-width="1.4"');
         expect(svgString).toContain('class="road road-motorway casing"');
-        expect(svgString).toContain('stroke="#d18a52" stroke-width="2.8"');
-        expect(svgString).toContain('stroke="#f2b37e" stroke-width="1.8"');
-        expect(svgString).toContain('class="labels label-road-motorway"');
+        expect(svgString).toContain('stroke="#c25c70" stroke-width="2.6"');
+        expect(svgString).toContain('stroke="#e892a2" stroke-width="1.6"');
+        expect(svgString).toContain('class="labels label-road-arterial"');
         expect(svgString).toContain('stroke-dasharray="2 2"');
         expect(svgString).toContain('paint-order="stroke fill"');
         expect(svgString).not.toContain('<style>');

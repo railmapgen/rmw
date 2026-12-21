@@ -4,7 +4,8 @@ export const DEFAULT_LINE_WIDTHS: Readonly<Record<string, number>> = {
     'road-local': 1,
     'road-collector': 1.5,
     'road-arterial': 2,
-    'road-motorway': 2.8,
+    'road-trunk': 2.3,
+    'road-motorway': 2.6,
     'rail-metro': 1.2,
     'rail-national': 1.2,
 };
@@ -15,7 +16,8 @@ export const DEFAULT_LINE_DETAIL_WIDTHS: Readonly<Record<string, number>> = {
     'road-local': 0.6,
     'road-collector': 0.9,
     'road-arterial': 1.2,
-    'road-motorway': 1.8,
+    'road-trunk': 1.4,
+    'road-motorway': 1.6,
     'rail-metro': 0.55,
     'rail-national': 0.55,
 };

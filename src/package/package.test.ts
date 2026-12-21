@@ -97,6 +97,12 @@ describe('RMP v2 publication packages', () => {
             },
             {
                 ...input.features.find(feature => feature.kind === 'road-arterial')!,
+                id: 'example-trunk',
+                name: '示例快速路',
+                kind: 'road-trunk',
+            },
+            {
+                ...input.features.find(feature => feature.kind === 'road-arterial')!,
                 id: 'example-motorway',
                 name: '示例高速',
                 kind: 'road-motorway',
@@ -111,6 +117,8 @@ describe('RMP v2 publication packages', () => {
             'class="road-area"',
             'road road-arterial casing',
             'road road-arterial detail',
+            'road road-trunk casing',
+            'road road-trunk detail',
             'road road-motorway casing',
             'road road-motorway detail',
             'rail rail-national casing',

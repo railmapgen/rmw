@@ -22,7 +22,7 @@ export const DEFAULT_DRAWING_KINDS: Record<CategoryId, FeatureKind> = {
 };
 
 const DRAWING_KIND_OPTIONS: Partial<Record<Tool, FeatureKind[]>> = {
-    road: ['road-path', 'road-local', 'road-collector', 'road-arterial', 'road-motorway'],
+    road: ['road-path', 'road-local', 'road-collector', 'road-arterial', 'road-trunk', 'road-motorway'],
     rail: ['rail-metro', 'rail-national'],
     terrain: [...AREA_KINDS, 'road-area'],
     text: LABEL_KINDS.map<FeatureKind>(kind => `label-${kind}`),
