@@ -7,6 +7,7 @@ import {
     segmentDistance,
     type Bounds,
 } from './geometry';
+import { DEFAULT_LINE_WIDTHS } from './feature-width';
 import { featureLabels } from './labels';
 import type { Feature, MultiPolygon, Point, Tile } from './model';
 
@@ -127,17 +128,7 @@ function textPolygon(text: string, position: Point, rotation: number, font: numb
 }
 
 function strokeRadius(feature: Feature) {
-    return (
-        (feature.kind === 'road-path'
-            ? 0.45
-            : feature.kind === 'road-local'
-              ? 1
-              : feature.kind === 'road-collector'
-                ? 1.5
-                : feature.kind === 'road-arterial'
-                  ? 2
-                  : 1.2) / 2
-    );
+    return (DEFAULT_LINE_WIDTHS[feature.kind] ?? 1.2) / 2;
 }
 
 /** Select resources whose visible shape touches or intersects a box/lasso. */

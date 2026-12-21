@@ -30,7 +30,6 @@ const encoder = new TextEncoder();
 const WORLD_SIZE = 2 ** DATA_ZOOM * TILE_SIZE;
 const MAX_ENTRY_BYTES = 128 * 1024 * 1024;
 const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
-const SOURCE_PATH = 'project/rmw.json';
 const MANIFEST_PATH = 'manifest.json';
 const INDEX_PATH = 'bundle-index/z13.json';
 const AVAILABILITY_PATH = 'availability/z13.bin';
@@ -64,8 +63,8 @@ function metadataFor(project: Project): MapPackageMetadata {
         revision: project.revision,
         name: project.name,
         coordinateProfile: 'rmp-webmercator-z13-v1',
-        svgProfile: 'rmp-svg-tile-v1',
-        styleProfile: 'rmp-semantic-z13-v1',
+        svgProfile: 'rmp-svg-tile-v2',
+        styleProfile: 'rmp-semantic-z13-v2',
         manifest: MANIFEST_PATH,
         bounds: geographicBounds(bounds),
         defaultView: {
@@ -77,20 +76,11 @@ function metadataFor(project: Project): MapPackageMetadata {
     };
 }
 
-function deepFreeze<T>(value: T): T {
-    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-        Object.freeze(value);
-        Object.values(value).forEach(deepFreeze);
-    }
-    return value;
-}
-
-/** Export from one frozen source snapshot; temporary Solo state is never an argument. */
+/** Export from an isolated source snapshot; temporary Solo state is never an argument. */
 export async function exportPackage(input: Project, thumbnail?: Blob): Promise<{ blob: Blob; project: Project }> {
     const project = structuredClone(validateProject(input));
     project.revision += 1;
     project.updatedAt = Date.now();
-    deepFreeze(project);
     const bounds = tileBounds(project.tiles);
     const metadata = metadataFor(project);
     if (thumbnail) metadata.thumbnail = 'thumbnail.webp';
@@ -122,7 +112,6 @@ export async function exportPackage(input: Project, thumbnail?: Blob): Promise<{
             .search({ minX: x, minY: y, maxX: x + TILE_SIZE, maxY: y + TILE_SIZE })
             .sort((a, b) => featureOrder.get(a.id)! - featureOrder.get(b.id)!);
         const svg = generateTileSvg({ ...project, features: candidates }, tile, { styled: false });
-        validateSvg(svg, tile);
         const bundle = bundles.get(path) ?? { address, tiles: [] };
         bundle.tiles.push({ tile, svg });
         bundles.set(path, bundle);
@@ -154,7 +143,6 @@ export async function exportPackage(input: Project, thumbnail?: Blob): Promise<{
 }
 
 interface LoadedPackage {
-    project?: Project;
     preview?: { tiles: SvgTile[]; name: string };
     report: ValidationReport;
 }
@@ -183,8 +171,8 @@ function validateMetadata(value: unknown): MapPackageMetadata {
     assert(map.format === 'rmp-map-package' && map.formatVersion === 1, 'Unsupported map package version');
     assert(
         map.coordinateProfile === 'rmp-webmercator-z13-v1' &&
-            map.svgProfile === 'rmp-svg-tile-v1' &&
-            map.styleProfile === 'rmp-semantic-z13-v1',
+            map.svgProfile === 'rmp-svg-tile-v2' &&
+            map.styleProfile === 'rmp-semantic-z13-v2',
         'Unsupported map profiles'
     );
     assert(typeof map.mapId === 'string' && UUID.test(map.mapId), 'Invalid package map UUID');
@@ -227,13 +215,6 @@ function validateMetadata(value: unknown): MapPackageMetadata {
     for (const field of ['description', 'author', 'attributionUrl', 'thumbnail'])
         if (map[field] !== undefined) assert(typeof map[field] === 'string', `Invalid ${field}`);
     if (map.thumbnail !== undefined) validatePath(map.thumbnail as string);
-    if (map.editor !== undefined) {
-        const editor = record(map.editor);
-        assert(
-            editor.app === 'rmw' && editor.formatVersion === 1 && editor.project === SOURCE_PATH,
-            'Unsupported editor extension'
-        );
-    }
     return map as unknown as MapPackageMetadata;
 }
 
@@ -373,29 +354,9 @@ async function readPackage(blob: Blob): Promise<LoadedPackage> {
             assert(files.has(metadata.thumbnail), 'Missing thumbnail');
             await read(metadata.thumbnail);
         }
-        let project: Project | undefined;
-        if (metadata.editor) {
-            project = validateProject(await json(SOURCE_PATH));
-            assert(
-                project.mapId === metadata.mapId &&
-                    project.revision === metadata.revision &&
-                    project.name === metadata.name,
-                'Editable source and package metadata disagree'
-            );
-            assert(
-                project.description === (metadata.description ?? '') && project.author === (metadata.author ?? ''),
-                'Editable source and package author metadata disagree'
-            );
-            assert(
-                project.tiles.length === available.size && project.tiles.every(tile => available.has(key(tile))),
-                'Editable source and published coverage disagree'
-            );
-            report.editable = true;
-        } else {
-            report.warnings.push('This package has no editable RMW source; it opens as a read-only preview.');
-        }
+        report.warnings.push('This package has no editable RMW source; it opens as a read-only preview.');
         report.valid = true;
-        return { project, preview: project ? undefined : { name: metadata.name, tiles }, report };
+        return { preview: { name: metadata.name, tiles }, report };
     } catch (error) {
         report.errors.push(error instanceof Error ? error.message : String(error));
         return { report };

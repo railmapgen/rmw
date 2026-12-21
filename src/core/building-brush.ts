@@ -1,5 +1,6 @@
 import polygonClipping, { type MultiPolygon as ClippingMultiPolygon } from 'polygon-clipping';
 import RBush from 'rbush';
+import { DEFAULT_LINE_WIDTHS } from './feature-width';
 import { polygonGeometry, riverPolygons, sampleGeometry, segmentDistance } from './geometry';
 import {
     AREA_KINDS,
@@ -113,18 +114,7 @@ const intersects = (a: MultiPolygon, b: MultiPolygon) => area(polygonClipping.in
 /** A square-ended buffer prevents roofs from crossing either a road or its endpoints. */
 function lineObstacles(feature: Feature): MultiPolygon[] {
     const points = sampleGeometry(feature.geometry, 1.5);
-    const radius =
-        (feature.kind === 'road-path'
-            ? 0.45
-            : feature.kind === 'road-local'
-              ? 1
-              : feature.kind === 'road-collector'
-                ? 1.5
-                : feature.kind === 'road-arterial'
-                  ? 2
-                  : 1.2) /
-            2 +
-        0.6;
+    const radius = (DEFAULT_LINE_WIDTHS[feature.kind] ?? 1.2) / 2 + 0.6;
     return points.slice(1).map((end, i) => {
         const start = points[i],
             dx = end.x - start.x,

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createNextState } from '@reduxjs/toolkit';
-import { CATEGORIES, createProject, type Project, type View } from './core/model';
-import { upgradeProjectLayers } from './core/project-upgrade';
+import { createProject, type Project, type View } from './core/model';
 import { ProjectDB } from './storage/project-db';
 
 export const db = new ProjectDB();
@@ -26,17 +25,9 @@ export function useEditor() {
     const lastProjectId = useRef<string | undefined>(undefined);
 
     const publish = useCallback((next: Project) => {
-        const normalized = upgradeProjectLayers(next);
-        current.current = normalized;
-        setProject(normalized);
+        current.current = next;
+        setProject(next);
     }, []);
-
-    // Also adapt an already-open development session after a layer-model update.
-    // Historical snapshots pass through publish too, so Undo cannot restore old groups.
-    useEffect(() => {
-        const normalized = upgradeProjectLayers(current.current);
-        if (normalized !== current.current) publish(normalized);
-    }, [CATEGORIES, publish]);
 
     const save = useCallback((snapshot: Project = current.current): Promise<void> => {
         const matchesCurrent = () =>

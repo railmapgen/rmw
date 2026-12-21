@@ -1,5 +1,4 @@
 import { blockCount, type Project } from '../core/model';
-import { upgradeProjectLayers } from '../core/project-upgrade';
 
 export interface ProjectSummary {
     projectId: string;
@@ -154,16 +153,9 @@ export class ProjectDB {
 
     loadProject(projectId: string): Promise<Project | undefined> {
         return this.serial(() =>
-            this.transaction<Project | undefined>([DOCUMENTS], 'readonly', (tx, setResult, abort) => {
+            this.transaction<Project | undefined>([DOCUMENTS], 'readonly', (tx, setResult) => {
                 const request = tx.objectStore(DOCUMENTS).get(projectId);
-                request.onsuccess = () => {
-                    try {
-                        const project = request.result as Project | undefined;
-                        setResult(project ? upgradeProjectLayers(project) : undefined);
-                    } catch (error) {
-                        abort(error);
-                    }
-                };
+                request.onsuccess = () => setResult(request.result as Project | undefined);
             })
         );
     }
@@ -223,16 +215,9 @@ export class ProjectDB {
 
     loadRecovery(projectId: string): Promise<Project | undefined> {
         return this.serial(() =>
-            this.transaction<Project | undefined>([RECOVERY], 'readonly', (tx, setResult, abort) => {
+            this.transaction<Project | undefined>([RECOVERY], 'readonly', (tx, setResult) => {
                 const request = tx.objectStore(RECOVERY).get(projectId);
-                request.onsuccess = () => {
-                    try {
-                        const project = request.result as Project | undefined;
-                        setResult(project ? upgradeProjectLayers(project) : undefined);
-                    } catch (error) {
-                        abort(error);
-                    }
-                };
+                request.onsuccess = () => setResult(request.result as Project | undefined);
             })
         );
     }
