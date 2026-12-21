@@ -1,9 +1,20 @@
 import { DOMParser } from '@xmldom/xmldom';
-import type { Tile } from '../core/model';
+import { AREA_KINDS, LABEL_KINDS, LINE_KINDS, type Tile } from '../core/model';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const allowedElements = new Set(['g', 'path', 'text', 'tspan']);
-const semanticClassToken = /^[a-z][a-z0-9-]*$/;
+const classes = new Set<string>([
+    ...AREA_KINDS,
+    ...LINE_KINDS,
+    'building',
+    'road-area',
+    'road',
+    'rail',
+    'casing',
+    'detail',
+    'labels',
+    ...LABEL_KINDS.map(kind => `label-${kind}`),
+]);
 const numberPattern = '[+-]?(?:(?:\\d+\\.?\\d*)|(?:\\.\\d+))(?:[eE][+-]?\\d+)?';
 const numberToken = new RegExp(numberPattern, 'g');
 const numberList = new RegExp(`^\\s*${numberPattern}(?:[\\s,]+${numberPattern})*\\s*$`);
@@ -53,8 +64,8 @@ export function validateSvg(svg: string, tile: Tile): void {
             if (isRoot && ['xmlns', 'viewBox', 'data-z', 'data-x', 'data-y'].includes(name)) continue;
             if (name === 'class') {
                 const tokens = value.trim().split(/\s+/);
-                if (!value.trim() || tokens.some(token => !semanticClassToken.test(token)))
-                    throw new Error('Invalid SVG semantic class');
+                if (!value.trim() || tokens.some(token => !classes.has(token)))
+                    throw new Error('Unknown SVG semantic class');
             } else if (name === 'd' && element.tagName === 'path') {
                 validatePathData(value);
             } else if (
