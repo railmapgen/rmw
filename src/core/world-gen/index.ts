@@ -1,26 +1,24 @@
 import { combinePolygons, geometryBounds, intersectsBounds, resolveBezierAnchors, type Bounds } from '../geometry';
+import { defaultFeatureLabel } from '../labels';
 import {
-    categoryOf,
-    ownedBlocks as computeOwnedBlocks,
     tileKey,
     type CategoryId,
     type Feature,
-    type FeatureKind,
     type FeatureLabel,
     type Layer,
     type MultiPolygon,
     type Point,
-    type Project,
     type Tile,
 } from '../model';
 import { generateBuildings } from './buildings';
+import { blockBounds, detectBlankBlocks } from './client-utils';
 import { extractTerrain, polygonArea, splitIntoSinglePolygons, unionRects } from './contours';
 import { createNamePicker } from './names';
 import { createRng } from './prng';
 import { generateRivers } from './rivers';
 import { clipPolylineExactToBlocks, generateRoads } from './roads';
 import { createTensorField } from './tensor-field';
-import { blockBounds, createTerrainField } from './terrain-field';
+import { createTerrainField } from './terrain-field';
 import {
     DEFAULT_WORLD_GEN_CORE_SIZE,
     DEFAULT_WORLD_GEN_DENSITY,
@@ -31,46 +29,9 @@ import {
 
 export * from './types';
 export { randomSeedString } from './prng';
-export { loadNamePool, parseNamePool, createNamePicker } from './names';
-export { blockBounds, blockCenter, createTerrainField, resolveCityCenter } from './terrain-field';
-export { createTensorField } from './tensor-field';
-
-/** Returns owned blocks whose slightly inset interior contains no intersecting feature geometry. */
-export function detectBlankBlocks(project: Project): Tile[] {
-    const blocks = computeOwnedBlocks(project.tiles);
-    if (!project.features.length || !blocks.length) return blocks;
-    const inset = 28;
-    const remaining = blocks.map(block => {
-        const b = blockBounds(block);
-        return {
-            block,
-            inner: {
-                minX: b.minX + inset,
-                minY: b.minY + inset,
-                maxX: b.maxX - inset,
-                maxY: b.maxY - inset,
-            } as Bounds,
-        };
-    });
-    for (const feature of project.features) {
-        const fb =
-            feature.geometry.type === 'text'
-                ? {
-                      minX: feature.geometry.position.x,
-                      minY: feature.geometry.position.y,
-                      maxX: feature.geometry.position.x,
-                      maxY: feature.geometry.position.y,
-                  }
-                : geometryBounds(feature);
-        for (let i = remaining.length - 1; i >= 0; i--) {
-            if (intersectsBounds(fb, remaining[i].inner)) {
-                remaining.splice(i, 1);
-            }
-        }
-        if (!remaining.length) break;
-    }
-    return remaining.map(item => item.block);
-}
+export { loadNamePool } from './names';
+export { blockBounds, detectBlankBlocks };
+export { createTerrainField, resolveCityCenter } from './terrain-field';
 
 function featureCenter(bounds: Bounds) {
     return { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
@@ -126,15 +87,17 @@ export function removeFeaturesInBlocks(
             );
             if (!remaining.length) continue;
             let nextLabels = feature.labels;
-            if (nextLabels) {
+            if (nextLabels && nextLabels.length > 0) {
                 nextLabels = nextLabels.filter(l => !pointInAnyBounds(l.position, targetBounds));
                 if (feature.name.trim() && nextLabels.length === 0) {
                     nextLabels = polygonCenterLabel(remaining);
                 }
             }
+            // Strip bezier curve handles when clipping straight vertex rings so handle counts never desync.
+            const nextGeometry: Feature['geometry'] = { type: 'polygon', polygons: remaining };
             result.push({
                 ...feature,
-                geometry: { ...feature.geometry, polygons: remaining },
+                geometry: nextGeometry,
                 ...(nextLabels !== undefined ? { labels: nextLabels } : {}),
             });
             continue;
@@ -163,13 +126,20 @@ export function removeFeaturesInBlocks(
                             mode: 'smooth' as const,
                         }))
                     );
-                    const hadLabel = Boolean(feature.name.trim() && feature.labels && feature.labels.length > 0);
-                    const nextMid = hadLabel ? samplePolylineAtFraction(run, 0.5) : null;
+                    let nextLabels: FeatureLabel[] | undefined;
+                    if (feature.labels === undefined) {
+                        nextLabels = undefined;
+                    } else if (feature.name.trim() && feature.labels.length > 0) {
+                        const nextMid = samplePolylineAtFraction(run, 0.5);
+                        nextLabels = nextMid ? [nextMid.label] : [];
+                    } else {
+                        nextLabels = [];
+                    }
                     result.push({
                         ...feature,
                         id,
                         geometry: { type: 'bezier', anchors },
-                        labels: nextMid ? [nextMid.label] : [],
+                        ...(nextLabels !== undefined ? { labels: nextLabels } : { labels: undefined }),
                     });
                 }
                 continue;
@@ -304,22 +274,18 @@ function tryPlacePolylineLabel(
 }
 
 function polygonCenterLabel(mp: MultiPolygon): FeatureLabel[] {
-    const ring = mp[0]?.[0];
-    if (!ring?.length) return [];
-    let minX = Infinity,
-        minY = Infinity,
-        maxX = -Infinity,
-        maxY = -Infinity;
-    for (const [x, y] of ring) {
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-    }
+    if (!mp.length || !mp[0]?.[0]?.length) return [];
+    const label = defaultFeatureLabel({
+        id: 'tmp',
+        name: '',
+        kind: 'area-park',
+        layerId: '',
+        geometry: { type: 'polygon', polygons: mp },
+    });
     return [
         {
             id: 'name',
-            position: { x: Number(((minX + maxX) / 2).toFixed(2)), y: Number(((minY + maxY) / 2).toFixed(2)) },
+            position: { x: Number(label.position.x.toFixed(2)), y: Number(label.position.y.toFixed(2)) },
             rotation: 0,
         },
     ];
@@ -367,11 +333,7 @@ export function generateBlocksFeatures(options: WorldGenOptions): Feature[] {
     const hubs = field.hubsForBlocks(blocks);
     const namePicker = createNamePicker(namePool, rng, existingNames);
     const usedIds = new Set<string>(existingIds ?? []);
-    const layerId = (kind: FeatureKind, geometryType?: Feature['geometry']['type']) =>
-        resolveLayerId(
-            layers,
-            categoryOf(kind, geometryType ? ({ type: geometryType } as Feature['geometry']) : undefined)
-        );
+    const terrainLayerId = resolveLayerId(layers, 'terrain');
 
     const rivers = generateRivers(field, blocks, seed, existingFeatures);
     const tensorField = createTensorField(field, hubs, rivers, seed);
@@ -478,7 +440,7 @@ export function generateBlocksFeatures(options: WorldGenOptions): Feature[] {
                         id,
                         name,
                         kind: entry.kind,
-                        layerId: layerId(entry.kind, 'polygon'),
+                        layerId: terrainLayerId,
                         geometry: { type: 'polygon', polygons: mp },
                         labels: candidateLabels,
                     });
@@ -499,7 +461,7 @@ export function generateBlocksFeatures(options: WorldGenOptions): Feature[] {
                 id,
                 name: '',
                 kind: entry.kind,
-                layerId: layerId(entry.kind, 'polygon'),
+                layerId: terrainLayerId,
                 geometry: { type: 'polygon', polygons: group },
                 labels: [],
             });

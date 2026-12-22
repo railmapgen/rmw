@@ -282,10 +282,11 @@ describe('WorldGenPanel', () => {
             expect(instances[0].postMessage).toHaveBeenCalledOnce();
             expect(button).toHaveAttribute('data-loading', 'true');
 
-            // 2. Clicking Close mid-generation terminates the worker without committing.
+            // 2. Clicking Close mid-generation terminates the worker without committing or persisting settings.
             fireEvent.click(panel.getByRole('button', { name: 'close' }));
             expect(instances[0].terminate).toHaveBeenCalledOnce();
             expect(panel.onCommit).not.toHaveBeenCalled();
+            expect(mockState.setSetting).not.toHaveBeenCalled();
             expect(panel.onClose).toHaveBeenCalledOnce();
 
             // 3. On a fresh run, replying from the worker commits its features and closes.

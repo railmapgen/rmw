@@ -1,11 +1,11 @@
-import { combinePolygons, normalizePolygons, simplifyPoints, type Bounds } from '../geometry';
+import { combinePolygons, normalizePolygons, simplifyPoints } from '../geometry';
 import { BLOCK_SIZE, type AreaKind, type MultiPolygon, type Point, type Tile } from '../model';
 import type { ExtractedCityBlock } from './planar-graph';
 import { createRng } from './prng';
 import { blockBounds, type FieldSample, type Hub, type StyleWeight, type TerrainField } from './terrain-field';
 import type { WorldGenStyle } from './types';
 
-export const GRID_STEP = 16;
+const GRID_STEP = 16;
 
 interface EdgeKey {
     ax: number;
@@ -20,7 +20,7 @@ const pointKey = (x: number, y: number) => `${Math.round(x * 100)},${Math.round(
  * Extracts closed contour MultiPolygon for cells where `scalar(x, y) >= threshold`
  * using Marching Squares with linear edge interpolation and center disambiguation.
  */
-export function marchingSquaresPolygons(
+function marchingSquaresPolygons(
     values: Float32Array,
     cols: number,
     rows: number,
@@ -292,7 +292,7 @@ export function unionRects(blocks: readonly Tile[]): MultiPolygon {
     return acc;
 }
 
-export function clipToTargetBlocks(polygons: MultiPolygon, targetMask: MultiPolygon): MultiPolygon {
+function clipToTargetBlocks(polygons: MultiPolygon, targetMask: MultiPolygon): MultiPolygon {
     if (!polygons.length || !targetMask.length) return [];
     const clipped = combinePolygons(polygons, targetMask, 'intersection');
     return clipped.filter(poly => polygonArea([poly]) >= 40);
@@ -305,7 +305,7 @@ export function splitIntoSinglePolygons(polygons: MultiPolygon): MultiPolygon[] 
         .filter(mp => mp.length > 0);
 }
 
-export interface TerrainLayerPolygons {
+interface TerrainLayerPolygons {
     kind: AreaKind;
     polygons: MultiPolygon;
 }
@@ -316,17 +316,11 @@ export interface ZonedCityBlock {
     polygons: MultiPolygon;
 }
 
-export interface ExtractedTerrain {
+interface ExtractedTerrain {
     layers: TerrainLayerPolygons[];
     waterPolygons: MultiPolygon;
     urbanPolygons: Map<AreaKind, MultiPolygon>;
     zonedBlocks: ZonedCityBlock[];
-    bounds: Bounds;
-    samples: FieldSample[];
-    cols: number;
-    rows: number;
-    originX: number;
-    originY: number;
 }
 
 function pickStyleThresholds(style: WorldGenStyle) {
@@ -487,6 +481,9 @@ export function extractTerrain(
     hubs: readonly Hub[],
     cityBlocks: readonly ExtractedCityBlock[] = []
 ): ExtractedTerrain {
+    if (!targetBlocks.length) {
+        return { layers: [], waterPolygons: [], urbanPolygons: new Map(), zonedBlocks: [] };
+    }
     const pad = BLOCK_SIZE * 0.15;
     let minX = Infinity,
         minY = Infinity,
@@ -685,11 +682,5 @@ export function extractTerrain(
         waterPolygons,
         urbanPolygons,
         zonedBlocks,
-        bounds: { minX, minY, maxX, maxY },
-        samples,
-        cols,
-        rows,
-        originX,
-        originY,
     };
 }

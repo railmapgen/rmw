@@ -10,7 +10,7 @@ const splitBucket = (raw: string): string[] =>
         .map(item => item.trim())
         .filter(Boolean);
 
-export function parseNamePool(raw: RawNamePool): NamePool {
+function parseNamePool(raw: RawNamePool): NamePool {
     return {
         urban: splitBucket(raw.urban),
         mountain: splitBucket(raw.mountain),
@@ -49,14 +49,16 @@ export function loadNamePool(language: string): Promise<NamePool> {
                 break;
         }
         return parseNamePool(mod.RAW_NAME_POOL);
-    })();
+    })().catch(error => {
+        cache.delete(lang);
+        throw error;
+    });
     cache.set(lang, promise);
     return promise;
 }
 
-export interface NamePicker {
+interface NamePicker {
     pick: (bucket: NameBucket) => string;
-    used: Set<string>;
 }
 
 /** Deterministically picks unused names matching a semantic bucket. */
@@ -82,5 +84,5 @@ export function createNamePicker(pool: NamePool, rng: Rng, existingNames?: Reado
         // Gracefully wrap when a small test pool is exhausted across many blocks.
         return list[start];
     };
-    return { pick, used };
+    return { pick };
 }

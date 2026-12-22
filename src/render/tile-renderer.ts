@@ -185,7 +185,7 @@ export class TileRenderer {
             context.clearRect(left, top, right - left, bottom - top);
             context.drawImage(image, left, top, right - left, bottom - top);
         };
-        const load = async (tile: Tile, shouldPaint: boolean) => {
+        const load = async (tile: Tile, shouldPaint: boolean, skipFallbackPaint = false) => {
             const prefix = `${project.projectId}:${tileKey(tile)}:${this.tileVersions.get(tileKey(tile))}:${solo ?? ''}:${exclusion}:`;
             const key = `${prefix}${size}`,
                 existing = this.cache.get(key);
@@ -195,10 +195,12 @@ export class TileRenderer {
                 return;
             }
             // A previous resolution remains useful while a sharper image is decoded.
-            const fallback = [...this.cache.entries()].find(([k]) => k.startsWith(prefix));
-            if (fallback) {
-                fallback[1].lastUsed = ++this.clock;
-                if (shouldPaint) paint(tile, fallback[1].image);
+            if (!skipFallbackPaint) {
+                const fallback = [...this.cache.entries()].find(([k]) => k.startsWith(prefix));
+                if (fallback) {
+                    fallback[1].lastUsed = ++this.clock;
+                    if (shouldPaint) paint(tile, fallback[1].image);
+                }
             }
             let pending = this.pending.get(key);
             if (!pending) {
@@ -255,7 +257,7 @@ export class TileRenderer {
             const runNext = async () => {
                 while (cursor < uncached.length && !this.disposed && generation === this.generation) {
                     const tile = uncached[cursor++];
-                    await load(tile, true);
+                    await load(tile, true, true);
                 }
             };
             await Promise.all(Array.from({ length: concurrency }, runNext));

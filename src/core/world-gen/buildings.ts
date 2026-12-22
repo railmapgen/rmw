@@ -10,7 +10,7 @@ import { eigenvectors, type TensorField } from './tensor-field';
 import { blockBounds, type Hub, type TerrainField } from './terrain-field';
 import type { WorldGenDensity } from './types';
 
-export interface GeneratedBuilding {
+interface GeneratedBuilding {
     id: string;
     polygons: MultiPolygon;
     populationDensity: PopulationDensity;
@@ -365,7 +365,6 @@ export function generateBuildings(
         const urbanity = field.sampleUrbanity(center.x, center.y, hubs);
         const density = densityAttr(worldDensity, landKind, urbanity, rng);
         const ring = pts.map(c => [Number(c.x.toFixed(2)), Number(c.y.toFixed(2))]);
-        ring.push(ring[0]);
         addFootprint(center, ring, density);
         countsByBlock.set(blockKey, count + 1);
         return true;

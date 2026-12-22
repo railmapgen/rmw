@@ -1,5 +1,6 @@
-import { BLOCK_ORIGIN_TILE, BLOCK_SIZE, TILE_SIZE, type Feature, type Point, type Tile } from '../model';
+import { BLOCK_SIZE, type Feature, type Point, type Tile } from '../model';
 import { geometryBounds, type Bounds } from '../geometry';
+import { BLOCK_WORLD_ORIGIN_X, BLOCK_WORLD_ORIGIN_Y, blockBounds, blockForPoint } from './client-utils';
 import { createNoise2D, createRng } from './prng';
 import {
     DEFAULT_WORLD_GEN_CORE_SIZE,
@@ -10,26 +11,7 @@ import {
     type WorldGenStyle,
 } from './types';
 
-export const BLOCK_WORLD_ORIGIN_X = BLOCK_ORIGIN_TILE.x * TILE_SIZE;
-export const BLOCK_WORLD_ORIGIN_Y = BLOCK_ORIGIN_TILE.y * TILE_SIZE;
-
-export function blockBounds(block: Tile): Bounds {
-    const minX = BLOCK_WORLD_ORIGIN_X + block.x * BLOCK_SIZE;
-    const minY = BLOCK_WORLD_ORIGIN_Y + block.y * BLOCK_SIZE;
-    return { minX, minY, maxX: minX + BLOCK_SIZE, maxY: minY + BLOCK_SIZE };
-}
-
-export function blockCenter(block: Tile): Point {
-    const b = blockBounds(block);
-    return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
-}
-
-export function blockForPoint(p: Point): Tile {
-    return {
-        x: Math.floor((p.x - BLOCK_WORLD_ORIGIN_X) / BLOCK_SIZE),
-        y: Math.floor((p.y - BLOCK_WORLD_ORIGIN_Y) / BLOCK_SIZE),
-    };
-}
+export { BLOCK_WORLD_ORIGIN_X, BLOCK_WORLD_ORIGIN_Y, blockBounds, blockForPoint };
 
 export interface DensityProfile {
     coreRadius: number;
@@ -706,6 +688,23 @@ export function createTerrainField(
                 }
             }
         }
+        // Fallback: if all probes around the centroid were underwater, scan owned blocks for dry land.
+        if (bestScore <= -1e5) {
+            for (const b of refBlocks) {
+                const bb = blockBounds(b);
+                for (let gy = 0.2; gy <= 0.85; gy += 0.2) {
+                    for (let gx = 0.2; gx <= 0.85; gx += 0.2) {
+                        const x = bb.minX + BLOCK_SIZE * gx;
+                        const y = bb.minY + BLOCK_SIZE * gy;
+                        const sc = evaluate(x, y, Math.hypot(x - cx, y - cy));
+                        if (sc > bestScore) {
+                            bestScore = sc;
+                            best = { x, y };
+                        }
+                    }
+                }
+            }
+        }
         return best;
     };
 
@@ -891,13 +890,19 @@ export function createTerrainField(
         return 0.62 + boost;
     };
 
-    const sampleUrbanity = (wx: number, wy: number, hubs: readonly Hub[] = []): number => {
-        const elevation = sampleElevation(wx, wy);
+    const sampleUrbanity = (
+        wx: number,
+        wy: number,
+        hubs: readonly Hub[] = [],
+        preElev?: number,
+        preSlope?: number
+    ): number => {
+        const elevation = preElev ?? sampleElevation(wx, wy);
         if (elevation < 0.012) return 0;
 
         const lx = wx - BLOCK_WORLD_ORIGIN_X;
         const ly = wy - BLOCK_WORLD_ORIGIN_Y;
-        const { slope } = sampleElevationGradient(wx, wy, 18);
+        const slope = preSlope ?? sampleElevationGradient(wx, wy, 18).slope;
         const slopeAtten =
             style === 'mountain'
                 ? smoothstep(9.5, 3.0, slope)
@@ -927,7 +932,7 @@ export function createTerrainField(
         }
 
         // Elongated, lobed irregular shapes for every satellite & district town (no circular blobs!).
-        const list = hubs.length ? hubs : [coreHub];
+        const list = hubs;
         for (const hub of list) {
             if (hub.role === 'core') continue;
             const dx = wx - hub.x;
@@ -970,7 +975,7 @@ export function createTerrainField(
         const elevation = sampleElevation(wx, wy);
         const moisture = sampleMoisture(wx, wy);
         const { slope } = sampleElevationGradient(wx, wy, 14);
-        const urbanity = elevation < 0.012 ? 0 : sampleUrbanity(wx, wy, hubs);
+        const urbanity = elevation < 0.012 ? 0 : sampleUrbanity(wx, wy, hubs, elevation, slope);
         return {
             elevation,
             moisture,

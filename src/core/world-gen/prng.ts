@@ -1,7 +1,7 @@
 const SEED_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
 /** cyrb128 128-bit string hash for deterministic PRNG seeding. */
-export function hashString(input: string): [number, number, number, number] {
+function hashString(input: string): [number, number, number, number] {
     let h1 = 1779033703,
         h2 = 3144134277,
         h3 = 1013904242,
@@ -28,9 +28,7 @@ export interface Rng {
     next: () => number;
     range: (min: number, max: number) => number;
     int: (min: number, max: number) => number;
-    pick: <T>(items: readonly T[]) => T;
     chance: (probability: number) => boolean;
-    fork: (salt: string | number) => Rng;
 }
 
 /** Deterministic sfc32 PRNG derived from a string or number seed. */
@@ -56,9 +54,7 @@ export function createRng(seed: string | number): Rng {
         next,
         range: (min, max) => min + (max - min) * next(),
         int: (min, max) => min + Math.floor(next() * (max - min + 1)),
-        pick: items => items[Math.floor(next() * items.length)],
         chance: probability => next() < probability,
-        fork: salt => createRng(`${seedText}:${String(salt)}`),
     };
 }
 

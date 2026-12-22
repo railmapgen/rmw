@@ -133,51 +133,6 @@ export function generateRivers(
 
     // Continue any rivers ending on shared borders of `targetBlocks` with matching width.
     const riverPortals = extractRiverPortals(existingFeatures, targetBlocks);
-    riverPortals.forEach((portal, pIdx) => {
-        const path: Point[] = [portal.point];
-        let x = portal.point.x;
-        let y = portal.point.y;
-        let dx = portal.inwardDir.x;
-        let dy = portal.inwardDir.y;
-        const stepSize = 24;
-        for (let step = 0; step < 55; step++) {
-            const d = 18;
-            const ex1 = field.sampleElevation(x + d, y);
-            const ex0 = field.sampleElevation(x - d, y);
-            const ey1 = field.sampleElevation(x, y + d);
-            const ey0 = field.sampleElevation(x, y - d);
-            let gx = -(ex1 - ex0) / (2 * d);
-            let gy = -(ey1 - ey0) / (2 * d);
-            const glen = Math.hypot(gx, gy);
-            if (glen > 1e-5) {
-                gx /= glen;
-                gy /= glen;
-                dx = dx * 0.62 + gx * 0.38;
-                dy = dy * 0.62 + gy * 0.38;
-            }
-            const bias = field.sampleWaterwayBias(x, y) * 0.25;
-            const bx = dx - dy * bias;
-            const by = dy + dx * bias;
-            const blen = Math.hypot(bx, by) || 1;
-            dx = bx / blen;
-            dy = by / blen;
-            const nx = x + dx * stepSize;
-            const ny = y + dy * stepSize;
-            path.push({ x: nx, y: ny });
-            x = nx;
-            y = ny;
-            if (!insideAnyBlock({ x, y }, targetBlocks, 4)) break;
-            if (field.sampleElevation(x, y) <= 0) break;
-        }
-        if (path.length >= 2) {
-            const id = `river-cont-${pIdx}`;
-            const anchors = toAnchors(path, id);
-            if (anchors.length >= 2) {
-                rivers.push({ id, anchors, width: portal.width, points: path });
-            }
-        }
-    });
-
     if (style === 'plain') {
         // Macro-scale continuous meandering river(s) running across world space.
         const globalRng = createRng(`${seed}:plain:macro-rivers`);
@@ -243,6 +198,59 @@ export function generateRivers(
             else flush();
         }
         flush();
+    }
+
+    riverPortals.forEach((portal, pIdx) => {
+        // Avoid duplicating a portal already covered by the deterministic plain macro-river.
+        if (rivers.some(r => r.points.some(p => Math.hypot(p.x - portal.point.x, p.y - portal.point.y) <= 28))) {
+            return;
+        }
+        const path: Point[] = [portal.point];
+        let x = portal.point.x;
+        let y = portal.point.y;
+        let dx = portal.inwardDir.x;
+        let dy = portal.inwardDir.y;
+        const stepSize = 24;
+        for (let step = 0; step < 55; step++) {
+            const { gx: egx, gy: egy } = field.sampleElevationGradient(x, y, 18);
+            let gx = -egx;
+            let gy = -egy;
+            const glen = Math.hypot(gx, gy);
+            if (glen > 1e-5) {
+                gx /= glen;
+                gy /= glen;
+                dx = dx * 0.62 + gx * 0.38;
+                dy = dy * 0.62 + gy * 0.38;
+            }
+            const bias = field.sampleWaterwayBias(x, y) * 0.25;
+            const bx = dx - dy * bias;
+            const by = dy + dx * bias;
+            const blen = Math.hypot(bx, by) || 1;
+            dx = bx / blen;
+            dy = by / blen;
+            // Prevent immediate U-turn back across the populated seam on entry.
+            if (step < 3 && dx * portal.inwardDir.x + dy * portal.inwardDir.y < 0.25) {
+                dx = portal.inwardDir.x;
+                dy = portal.inwardDir.y;
+            }
+            const nx = x + dx * stepSize;
+            const ny = y + dy * stepSize;
+            if (!insideAnyBlock({ x: nx, y: ny }, targetBlocks, 4)) break;
+            path.push({ x: nx, y: ny });
+            x = nx;
+            y = ny;
+            if (field.sampleElevation(x, y) <= 0) break;
+        }
+        if (path.length >= 2) {
+            const id = `river-cont-${pIdx}`;
+            const anchors = toAnchors(path, id);
+            if (anchors.length >= 2) {
+                rivers.push({ id, anchors, width: portal.width, points: path });
+            }
+        }
+    });
+
+    if (style === 'plain') {
         return rivers;
     }
 

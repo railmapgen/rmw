@@ -1136,4 +1136,94 @@ describe('procedural world generator', () => {
             expect(report.tileCount).toBe(36);
         }
     );
+
+    it('clips bezier polygons safely without invalid curveHandles and preserves label visibility semantics', () => {
+        const project = createProject('Clip Safety');
+        const allBlocks = [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+        ];
+        project.tiles = allBlocks.flatMap(blockTiles);
+        const b0 = blockBounds({ x: 0, y: 0 });
+        const b1 = blockBounds({ x: 1, y: 0 });
+        const terrainLayer = project.layers.find(l => l.category === 'terrain')!.id;
+        const roadLayer = project.layers.find(l => l.category === 'road')!.id;
+        project.features = [
+            {
+                id: 'bezier-poly',
+                name: 'Hidden Park',
+                kind: 'area-park',
+                layerId: terrainLayer,
+                geometry: {
+                    type: 'polygon',
+                    curve: 'bezier',
+                    polygons: [
+                        [
+                            [
+                                [b0.minX + 100, b0.minY + 100],
+                                [b1.maxX - 100, b0.minY + 100],
+                                [b1.maxX - 100, b0.maxY - 100],
+                                [b0.minX + 100, b0.maxY - 100],
+                            ],
+                        ],
+                    ],
+                    curveHandles: [
+                        [
+                            [
+                                { in: { x: 0, y: 0 }, out: { x: 10, y: 0 } },
+                                { in: { x: -10, y: 0 }, out: { x: 0, y: 10 } },
+                                { in: { x: 0, y: -10 }, out: { x: -10, y: 0 } },
+                                { in: { x: 10, y: 0 }, out: { x: 0, y: -10 } },
+                            ],
+                        ],
+                    ],
+                },
+                labels: [],
+            },
+            {
+                id: 'auto-label-road',
+                name: 'Main Ave',
+                kind: 'road-arterial',
+                layerId: roadLayer,
+                geometry: {
+                    type: 'bezier',
+                    anchors: [
+                        {
+                            id: 'a0',
+                            x: b0.minX + 100,
+                            y: b0.minY + 300,
+                            in: { x: 0, y: 0 },
+                            out: { x: 0, y: 0 },
+                            mode: 'corner',
+                        },
+                        {
+                            id: 'a1',
+                            x: b1.maxX - 100,
+                            y: b0.minY + 300,
+                            in: { x: 0, y: 0 },
+                            out: { x: 0, y: 0 },
+                            mode: 'corner',
+                        },
+                    ],
+                },
+            },
+        ];
+
+        const kept = removeFeaturesInBlocks(project.features, [{ x: 1, y: 0 }], allBlocks);
+        project.features = kept;
+        expect(() => validateProject(project)).not.toThrow();
+
+        const clippedPoly = kept.find(f => f.id === 'bezier-poly')!;
+        expect(clippedPoly.geometry.type).toBe('polygon');
+        if (clippedPoly.geometry.type === 'polygon') {
+            expect(clippedPoly.geometry.curve).toBeUndefined();
+            expect(clippedPoly.geometry.curveHandles).toBeUndefined();
+        }
+        // Explicitly hidden label (`labels: []`) stays hidden.
+        expect(clippedPoly.labels).toEqual([]);
+
+        const clippedRoad = kept.find(f => f.id === 'auto-label-road')!;
+        // Auto-label (`labels: undefined`) stays undefined rather than becoming hidden `[]`.
+        expect(clippedRoad.labels).toBeUndefined();
+    });
 });

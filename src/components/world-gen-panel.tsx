@@ -12,7 +12,6 @@ import {
     TILE_SIZE,
     ownedBlocks,
     tileKey,
-    type Feature,
     type Point,
     type Project,
     type Tile,
@@ -23,17 +22,15 @@ import {
     WORLD_GEN_CORE_SIZES,
     WORLD_GEN_DENSITIES,
     WORLD_GEN_STYLES,
-    detectBlankBlocks,
-    loadNamePool,
-    randomSeedString,
-    removeFeaturesInBlocks,
-    resolveCityCenter,
     type NamePool,
     type WorldGenCoreSize,
     type WorldGenDensity,
     type WorldGenSettings,
     type WorldGenStyle,
-} from '../core/world-gen';
+} from '../core/world-gen/types';
+import { detectBlankBlocks } from '../core/world-gen/client-utils';
+import { loadNamePool } from '../core/world-gen/names';
+import { randomSeedString } from '../core/world-gen/prng';
 import { db } from '../use-editor';
 import { generateBlocksFeaturesInWorker, isAbortError } from '../world-gen-client';
 
@@ -79,17 +76,6 @@ function previewGrid(blocks: readonly Tile[]) {
     return { minX, maxX, minY, maxY, columns, rows, cell, width: columns * cell, height: rows * cell };
 }
 
-function collectExistingNames(features: readonly Feature[]): Set<string> {
-    const names = new Set<string>();
-    for (const feature of features) {
-        if (feature.name.trim()) names.add(feature.name.trim());
-        if (feature.geometry.type === 'text' && feature.geometry.text.trim()) {
-            names.add(feature.geometry.text.trim());
-        }
-    }
-    return names;
-}
-
 export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Props) {
     const { t, i18n } = useTranslation();
     const activeLanguage = resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
@@ -123,6 +109,8 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
     const mountedRef = useRef(true);
     const abortRef = useRef<AbortController | null>(null);
     const savedStyleRef = useRef<WorldGenStyle | null>(null);
+    const initialBlocksRef = useRef({ blocks, blankKeys });
+    initialBlocksRef.current = { blocks, blankKeys };
     const grid = useMemo(() => previewGrid(blocks), [blocks]);
 
     useEffect(() => {
@@ -170,8 +158,9 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
                     }
                 }
                 if (Object.keys(validStyles).length === 0 && saved.style && WORLD_GEN_STYLES.includes(saved.style)) {
-                    for (const b of blocks) {
-                        if (!blankKeys.has(tileKey(b))) validStyles[blockKey(b)] = saved.style;
+                    const { blocks: initBlocks, blankKeys: initBlankKeys } = initialBlocksRef.current;
+                    for (const b of initBlocks) {
+                        if (!initBlankKeys.has(tileKey(b))) validStyles[blockKey(b)] = saved.style;
                     }
                 }
                 if (Object.keys(validStyles).length > 0) setBlockStyles(validStyles);
@@ -180,7 +169,7 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         return () => {
             active = false;
         };
-    }, [project.projectId, blocks, blankKeys]);
+    }, [project.projectId]);
 
     // Keep selected set synchronized with currently owned blocks; when new blank
     // blocks appear on an already-populated world, default to selecting them.
@@ -270,14 +259,10 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         const cleanSeed = seed.trim() || randomSeedString();
         setSeed(cleanSeed);
         // Reuse the persisted metropolitan center when continuing on expanded blank
-        // plots; recompute centered on all owned blocks when regenerating the world.
+        // plots; let the worker recompute centered on all owned blocks when regenerating.
         const isFullGeneration =
             selectedBlocks.length === blocks.length && (hasPopulatedSelection || blankBlocks.length === blocks.length);
-        const resolvedCenter =
-            !isFullGeneration && cityCenter
-                ? cityCenter
-                : resolveCityCenter(cleanSeed, style, blocks, populationDensity, coreSize);
-        setCityCenter(resolvedCenter);
+        const inputCityCenter = !isFullGeneration && cityCenter ? cityCenter : undefined;
         const selectedBlockKeys = new Set(selectedBlocks.map(blockKey));
         const neighborBlockStyles: Record<string, WorldGenStyle> = {};
         for (const [key, s] of Object.entries(blockStyles)) {
@@ -294,56 +279,59 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         }
         const nextBlockStyles: Record<string, WorldGenStyle> = { ...neighborBlockStyles };
         for (const b of selectedBlocks) nextBlockStyles[blockKey(b)] = style;
-        savedStyleRef.current = style;
-        setBlockStyles(nextBlockStyles);
-
-        const settings: WorldGenSettings = {
-            seed: cleanSeed,
-            style,
-            populationDensity,
-            coreSize,
-            includeRoads,
-            includeBuildings,
-            cityCenter: resolvedCenter,
-            blockStyles: nextBlockStyles,
-        };
-        void db.setSetting(settingsKey(project.projectId), settings).catch(() => undefined);
 
         const targetsToReplace = hasPopulatedSelection ? selectedBlocks.filter(b => !blankKeys.has(tileKey(b))) : [];
-        const keptFeatures = hasPopulatedSelection
-            ? removeFeaturesInBlocks(project.features, targetsToReplace, blocks)
-            : project.features;
 
         const controller = new AbortController();
         abortRef.current = controller;
         setGenerating(true);
         try {
-            const generated = await generateBlocksFeaturesInWorker(
+            const {
+                features: generated,
+                keptFeatures,
+                cityCenter: resolvedCenter,
+            } = await generateBlocksFeaturesInWorker(
                 {
                     seed: cleanSeed,
                     style,
                     populationDensity,
                     coreSize,
-                    cityCenter: resolvedCenter,
+                    cityCenter: inputCityCenter,
                     includeRoads,
                     includeBuildings,
                     blocks: selectedBlocks,
                     ownedBlocks: blocks,
                     blockStyles: neighborBlockStyles,
-                    existingNames: collectExistingNames(keptFeatures),
-                    existingIds: new Set(keptFeatures.map(f => f.id)),
-                    existingFeatures: keptFeatures,
+                    existingFeatures: project.features,
+                    targetsToReplace,
                     layers: project.layers,
                     namePool,
                 },
                 controller.signal
             );
             if (controller.signal.aborted || !mountedRef.current) return;
+            if (resolvedCenter) setCityCenter(resolvedCenter);
+            savedStyleRef.current = style;
+            setBlockStyles(nextBlockStyles);
+
+            const settings: WorldGenSettings = {
+                seed: cleanSeed,
+                style,
+                populationDensity,
+                coreSize,
+                includeRoads,
+                includeBuildings,
+                ...(resolvedCenter ? { cityCenter: resolvedCenter } : {}),
+                blockStyles: nextBlockStyles,
+            };
+            void db.setSetting(settingsKey(project.projectId), settings).catch(() => undefined);
+
             onCommit(draft => {
-                if (hasPopulatedSelection) {
-                    draft.features = removeFeaturesInBlocks(draft.features, targetsToReplace, ownedBlocks(draft.tiles));
+                if (hasPopulatedSelection && keptFeatures) {
+                    draft.features = [...keptFeatures, ...generated];
+                } else {
+                    draft.features.push(...generated);
                 }
-                draft.features.push(...generated);
             });
             onClose();
         } catch (error) {

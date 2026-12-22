@@ -18,7 +18,7 @@ export interface GeneratedRoad {
     points: Point[];
 }
 
-export interface GeneratedRoadNetwork {
+interface GeneratedRoadNetwork {
     roads: GeneratedRoad[];
     cityBlocks: ExtractedCityBlock[];
 }
@@ -85,12 +85,6 @@ const DIRS: readonly [number, number, number][] = [
     [1, -1, Math.SQRT2],
     [-1, -1, Math.SQRT2],
 ];
-
-function uniqueBlocks(blocks: readonly Tile[]): Tile[] {
-    const map = new Map<string, Tile>();
-    for (const b of blocks) map.set(`${b.x},${b.y}`, b);
-    return [...map.values()];
-}
 
 function haloBlocks(targetBlocks: readonly Tile[]): Tile[] {
     const map = new Map<string, Tile>();
@@ -263,7 +257,7 @@ function extractBorderPortals(
                     iy /= len;
                     if (ix * e.nx + iy * e.ny < 0.2) {
                         ix = e.nx;
-                        iy = e.ny * 0.2;
+                        iy = iy * 0.2;
                     }
                     const ilen = Math.hypot(ix, iy) || 1;
                     ix /= ilen;
@@ -283,7 +277,7 @@ function extractBorderPortals(
                     ix /= len;
                     iy /= len;
                     if (ix * e.nx + iy * e.ny < 0.2) {
-                        ix = e.nx * 0.2;
+                        ix = ix * 0.2;
                         iy = e.ny;
                     }
                     const ilen = Math.hypot(ix, iy) || 1;
@@ -356,7 +350,6 @@ interface OuterEdge {
 interface RoadCandidate {
     kind: LineKind;
     points: Point[];
-    tol: number;
     isPortal?: boolean;
 }
 
@@ -727,7 +720,7 @@ export function generateRoads(
     const style: WorldGenStyle = field.style;
     const dp = field.densityProfile;
     const targetKeys = new Set(targetBlocks.map(b => `${b.x},${b.y}`));
-    const rawHaloBlocks = uniqueBlocks(haloBlocks(targetBlocks));
+    const rawHaloBlocks = haloBlocks(targetBlocks);
 
     // Detect already-populated neighbor blocks from `existingFeatures` so new highways
     // never route toward phantom halo hubs inside untouched neighbors.
@@ -802,17 +795,22 @@ export function generateRoads(
     const slope = new Float32Array(total);
     const isWater = new Uint8Array(total);
     const isRiver = new Uint8Array(total);
+    const isPopulated = new Uint8Array(total);
     const reused = new Uint8Array(total);
 
     for (let gy = 0; gy < rows; gy++) {
         const wy = originY + gy * ROAD_GRID;
         for (let gx = 0; gx < cols; gx++) {
             const wx = originX + gx * ROAD_GRID;
-            const s = field.sample(wx, wy, allHubs);
+            const e = field.sampleElevation(wx, wy);
+            const g = field.sampleElevationGradient(wx, wy, 14);
             const idx = gy * cols + gx;
-            elev[idx] = s.elevation;
-            slope[idx] = s.slope;
-            isWater[idx] = s.isWater ? 1 : 0;
+            elev[idx] = e;
+            slope[idx] = g.slope;
+            isWater[idx] = e < 0 ? 1 : 0;
+            if (populatedNeighborBounds.length > 0 && inPopulatedNeighbor({ x: wx, y: wy })) {
+                isPopulated[idx] = 1;
+            }
         }
     }
 
@@ -871,7 +869,7 @@ export function generateRoads(
         heap.push(Math.hypot(ex - sx, ey - sy), startIdx);
 
         let expansions = 0;
-        const maxExpansions = 8500;
+        const maxExpansions = Math.max(8500, total);
         while (heap.size > 0 && expansions++ < maxExpansions) {
             const curr = heap.pop();
             if (closed[curr]) continue;
@@ -901,6 +899,7 @@ export function generateRoads(
                 if (nx < 0 || nx >= cols || ny < 0 || ny >= rows) continue;
                 const nIdx = ny * cols + nx;
                 if (closed[nIdx]) continue;
+                if (isPopulated[nIdx] && nIdx !== endIdx && nIdx !== startIdx) continue;
                 const wet = isWater[nIdx] === 1 || isRiver[nIdx] === 1;
                 const nextWetRun = wet ? prevWater + 1 : 0;
                 if (nextWetRun > maxBridgeCells && nIdx !== endIdx) continue;
@@ -984,6 +983,7 @@ export function generateRoads(
     }
 
     // Connect real border portals from already-populated neighbors into the new blocks' hub network.
+    const routedPortals = new Set<BorderPortal>();
     if (portals.length > 0 && hubsInTarget.length > 0) {
         const majorPortalEdges = new Set<string>();
         const selectedPortals: BorderPortal[] = [];
@@ -1016,13 +1016,18 @@ export function generateRoads(
                 }
             }
             if (bestDist < 24 || bestDist > BLOCK_SIZE * 1.4) continue;
-            const path = routeAStar(portal.point, nearest);
+            const entry = {
+                x: portal.point.x + portal.inwardDir.x * 12,
+                y: portal.point.y + portal.inwardDir.y * 12,
+            };
+            const path = routeAStar(entry, nearest);
             if (path && path.length >= 2) {
-                const sm = smoothPolyline(path);
+                const sm = [portal.point, ...smoothPolyline(path)];
                 for (const p of path) {
                     const [gx, gy] = toGrid(p);
                     reused[gy * cols + gx] = 1;
                 }
+                routedPortals.add(portal);
                 allStreamlines.push({ kind: portal.kind, major: true, points: sm, isPortal: true });
             }
         }
@@ -1122,6 +1127,7 @@ export function generateRoads(
     // Direct inward continuation from neighbor block border portals so seams never dead-end!
     const portalGrid = new GridStorage(gridOX, gridOY, worldW, worldH, 24);
     for (const portal of portals) {
+        if (routedPortals.has(portal)) continue;
         if (field.sampleElevation(portal.point.x, portal.point.y) < SEA_SHORE_ELEV) continue;
         portalGrid.addSample(portal.point);
         const pts: Point[] = [portal.point];
@@ -1428,7 +1434,9 @@ export function generateRoads(
             }
             return interleaved;
         }
-        return seeds.sort((a, b) => field.sampleUrbanity(b.x, b.y, allHubs) - field.sampleUrbanity(a.x, a.y, allHubs));
+        const scored = seeds.map(pt => ({ pt, u: field.sampleUrbanity(pt.x, pt.y, allHubs) }));
+        scored.sort((a, b) => b.u - a.u);
+        return scored.map(item => item.pt);
     };
 
     // ─── Tier 2: Sparse Primary `road-arterial` Skeleton ───
@@ -1542,7 +1550,6 @@ export function generateRoads(
 
     // ─── Emit Continuous Simplified Roads (clipped EXACTLY to block seams!) ───
     const candidates: RoadCandidate[] = [];
-    const graph = new PlanarGraph();
     for (const raw of allStreamlines) {
         const runs = clipPolylineExactToBlocks(raw.points, targetBlocks);
         const tol = raw.kind === 'road-motorway' || raw.kind === 'road-trunk' ? 4.5 : 3.2;
@@ -1569,22 +1576,21 @@ export function generateRoads(
                 });
                 if (isDup) continue;
             }
-            if (raw.kind !== 'road-path') {
-                graph.addPolyline(simplified, raw.kind, 3.0);
-            }
-            candidates.push({ kind: raw.kind, points: simplified, tol, isPortal: raw.isPortal });
+            candidates.push({ kind: raw.kind, points: simplified, isPortal: raw.isPortal });
         }
     }
 
     const maxStubLen = Math.min(20, Math.max(14, dp.collectorSep * 0.68));
     trimShortRoadStubs(candidates, field, openEdges, populatedEdges, portals, maxStubLen);
 
+    const graph = new PlanarGraph();
     const roads: GeneratedRoad[] = [];
     let roadIdx = 0;
 
     for (const cand of candidates) {
         const len = polylineLength(cand.points);
         if (len < (cand.isPortal ? 6 : 16)) continue;
+        graph.addPolyline(cand.points, cand.kind, 3.0);
 
         const id = `road-${cand.kind.slice(5)}-${roadIdx++}`;
         // `cand.points` is already simplified once before stub trimming; skip re-simplification

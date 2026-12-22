@@ -1,10 +1,10 @@
 import RBush from 'rbush';
 import { DEFAULT_LINE_WIDTHS } from '../feature-width';
-import { segmentDistance, type Bounds } from '../geometry';
+import type { Bounds } from '../geometry';
 import type { LineKind, Point, Tile } from '../model';
 import { blockBounds, type TerrainField } from './terrain-field';
 
-export interface GraphEdge {
+interface GraphEdge {
     id: number;
     u: number;
     v: number;
@@ -59,17 +59,6 @@ function lineIntersection(
         return { x: a.x + t * dx1, y: a.y + t * dy1, t, u };
     }
     return null;
-}
-
-function projectOnSegment(p: Point, a: Point, b: Point): { x: number; y: number; t: number; dist: number } {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const len2 = dx * dx + dy * dy;
-    if (len2 < 1e-8) return { x: a.x, y: a.y, t: 0, dist: Math.hypot(p.x - a.x, p.y - a.y) };
-    const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
-    const x = a.x + t * dx;
-    const y = a.y + t * dy;
-    return { x, y, t, dist: Math.hypot(p.x - x, p.y - y) };
 }
 
 function ringSignedArea(ring: Point[]): number {
@@ -195,42 +184,6 @@ export class PlanarGraph {
         this.removeEdge(edgeId);
         this.insertRawEdge(u, splitNode, kind);
         this.insertRawEdge(splitNode, v, kind);
-    }
-
-    /** Finds nearest existing road segment within `maxDist` of point `p`. */
-    nearestSegment(p: Point, maxDist: number): { edgeId: number; point: Point; dist: number } | null {
-        const hits = this.segIndex.search({
-            minX: p.x - maxDist,
-            minY: p.y - maxDist,
-            maxX: p.x + maxDist,
-            maxY: p.y + maxDist,
-        });
-        let best: { edgeId: number; point: Point; dist: number } | null = null;
-        for (const h of hits) {
-            const e = this.edges[h.edgeId];
-            if (!e) continue;
-            const proj = projectOnSegment(p, this.nodes[e.u], this.nodes[e.v]);
-            if (proj.dist < (best?.dist ?? maxDist)) {
-                best = { edgeId: h.edgeId, point: { x: proj.x, y: proj.y }, dist: proj.dist };
-            }
-        }
-        return best;
-    }
-
-    /** Fast proximity query checking if any existing road segment is within `dist` of `p`. */
-    hasSegmentNear(p: Point, dist: number, excludeKinds?: ReadonlySet<LineKind>): boolean {
-        const hits = this.segIndex.search({
-            minX: p.x - dist,
-            minY: p.y - dist,
-            maxX: p.x + dist,
-            maxY: p.y + dist,
-        });
-        for (const h of hits) {
-            const e = this.edges[h.edgeId];
-            if (!e || excludeKinds?.has(e.kind)) continue;
-            if (segmentDistance(p, this.nodes[e.u], this.nodes[e.v]) < dist) return true;
-        }
-        return false;
     }
 
     /** Inserts a single segment, snapping endpoints and splitting any crossed segments. */
@@ -397,11 +350,29 @@ export class PlanarGraph {
             if (!closed || cycle.length < 3) continue;
 
             // Remove zero-width antenna spikes (edge followed immediately by its own twin).
+            const cleaned: HalfEdge[] = [];
+            for (const he of cycle) {
+                const prev = cleaned[cleaned.length - 1];
+                if (prev && prev.edgeId === he.edgeId && prev.from === he.to && prev.to === he.from) {
+                    cleaned.pop();
+                } else {
+                    cleaned.push(he);
+                }
+            }
+            while (
+                cleaned.length >= 2 &&
+                cleaned[0].edgeId === cleaned[cleaned.length - 1].edgeId &&
+                cleaned[0].from === cleaned[cleaned.length - 1].to &&
+                cleaned[0].to === cleaned[cleaned.length - 1].from
+            ) {
+                cleaned.shift();
+                cleaned.pop();
+            }
             const pts: Point[] = [];
             let maxWidth = 1.0;
             let longestLen = 0;
             let longestEdgeAngle = 0;
-            for (const he of cycle) {
+            for (const he of cleaned) {
                 const a = this.nodes[he.from];
                 const b = this.nodes[he.to];
                 pts.push(a);
@@ -432,77 +403,5 @@ export class PlanarGraph {
         }
 
         return blocks;
-    }
-
-    /**
-     * Merges connected same-kind edges through degree-2 vertices or smallest-angle
-     * straight continuations (< 38 deg) so roads stay continuous editable features.
-     */
-    mergeRoadChains(): { kind: LineKind; points: Point[] }[] {
-        const active = this.edges.filter((e): e is GraphEdge => e !== null);
-        const used = new Uint8Array(this.edges.length);
-        const chains: { kind: LineKind; points: Point[] }[] = [];
-        const cosThresh = Math.cos((48 * Math.PI) / 180);
-
-        const nextEdge = (nodeId: number, prevNode: number, kind: LineKind): number => {
-            const pPrev = this.nodes[prevNode];
-            const pCurr = this.nodes[nodeId];
-            const vx = pCurr.x - pPrev.x;
-            const vy = pCurr.y - pPrev.y;
-            const vlen = Math.hypot(vx, vy) || 1;
-            let bestEid = -1;
-            let bestDot = cosThresh;
-            for (const eid of this.nodeAdj[nodeId]) {
-                if (used[eid]) continue;
-                const e = this.edges[eid];
-                if (!e || e.kind !== kind) continue;
-                const other = e.u === nodeId ? e.v : e.u;
-                const pNext = this.nodes[other];
-                const nx = pNext.x - pCurr.x;
-                const ny = pNext.y - pCurr.y;
-                const nlen = Math.hypot(nx, ny) || 1;
-                const dot = (vx * nx + vy * ny) / (vlen * nlen);
-                if (dot > bestDot) {
-                    bestDot = dot;
-                    bestEid = eid;
-                }
-            }
-            return bestEid;
-        };
-
-        // Process higher-tier roads first for clean naming.
-        active.sort((a, b) => ROAD_PRIORITY[b.kind] - ROAD_PRIORITY[a.kind]);
-
-        for (const seedEdge of active) {
-            if (used[seedEdge.id]) continue;
-            used[seedEdge.id] = 1;
-            const forward: number[] = [seedEdge.u, seedEdge.v];
-            while (true) {
-                const curr = forward[forward.length - 1];
-                const prev = forward[forward.length - 2];
-                const nextEid = nextEdge(curr, prev, seedEdge.kind);
-                if (nextEid === -1) break;
-                used[nextEid] = 1;
-                const e = this.edges[nextEid]!;
-                forward.push(e.u === curr ? e.v : e.u);
-            }
-            const backward: number[] = [seedEdge.v, seedEdge.u];
-            while (true) {
-                const curr = backward[backward.length - 1];
-                const prev = backward[backward.length - 2];
-                const nextEid = nextEdge(curr, prev, seedEdge.kind);
-                if (nextEid === -1) break;
-                used[nextEid] = 1;
-                const e = this.edges[nextEid]!;
-                backward.push(e.u === curr ? e.v : e.u);
-            }
-            const fullNodeIds = [...backward.slice(2).reverse(), ...forward];
-            chains.push({
-                kind: seedEdge.kind,
-                points: fullNodeIds.map(id => ({ x: this.nodes[id].x, y: this.nodes[id].y })),
-            });
-        }
-
-        return chains;
     }
 }
