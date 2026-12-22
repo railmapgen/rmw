@@ -259,6 +259,7 @@
         "regenerate": "Regenerate selected",
         "regenerateConfirm": "Some selected plots already contain features. Replace features inside those plots?",
         "noSelection": "Select at least one plot to generate.",
-        "loadingPreview": "Loading plot preview…"
+        "loadingPreview": "Loading plot preview…",
+        "namePoolError": "Failed to load name list. Please check your connection and reopen the panel to retry."
     }
 }

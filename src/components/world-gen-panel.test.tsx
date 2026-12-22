@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blockTiles, createProject, type Project } from '../core/model';
 import { generateBlocksFeatures, loadNamePool } from '../core/world-gen';
+import * as worldGenNames from '../core/world-gen/names';
 import { formatDimensionsKm } from '../core/map-scale';
 import { WorldGenPanel } from './world-gen-panel';
 
@@ -54,12 +55,19 @@ function setup(project = createProject()) {
     const onCommit = vi.fn((change: (draft: Project) => void) => change(project));
     const onClose = vi.fn();
     const onOpenExpand = vi.fn();
+    const onNotify = vi.fn();
     const view = render(
         <MantineProvider env="test">
-            <WorldGenPanel project={project} onCommit={onCommit} onClose={onClose} onOpenExpand={onOpenExpand} />
+            <WorldGenPanel
+                project={project}
+                onCommit={onCommit}
+                onClose={onClose}
+                onOpenExpand={onOpenExpand}
+                onNotify={onNotify}
+            />
         </MantineProvider>
     );
-    return { ...view, project, onCommit, onClose, onOpenExpand };
+    return { ...view, project, onCommit, onClose, onOpenExpand, onNotify };
 }
 
 describe('WorldGenPanel', () => {
@@ -454,5 +462,16 @@ describe('WorldGenPanel', () => {
             { x: 1, y: 0 },
         ]);
         expect(panel.getByText(new RegExp(`"count":1,"total":2.*${fullDim}`))).toBeInTheDocument();
+    });
+
+    it('notifies the user via toast when loading the name pool fails', async () => {
+        const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const loadSpy = vi.spyOn(worldGenNames, 'loadNamePool').mockRejectedValueOnce(new Error('network error'));
+
+        const panel = setup();
+        await waitFor(() => expect(panel.onNotify).toHaveBeenCalledWith('worldGen.namePoolError'));
+        expect(panel.getByRole('button', { name: 'worldGen.generate' })).toBeDisabled();
+        expect(loadSpy).toHaveBeenCalledOnce();
+        expect(errSpy).toHaveBeenCalled();
     });
 });
