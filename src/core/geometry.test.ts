@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Anchor, Feature, Geometry } from './model';
 import {
+    clipPolygons,
     combinePolygons,
     cubicSegments,
     curveSegments,
@@ -615,5 +616,54 @@ describe('authored geometry', () => {
         ]);
         expect(feature.labels![0].position).toEqual({ x: 4, y: 5 });
         expect(translateFeature({ ...feature, labels: [] }, 10, 20).labels).toEqual([]);
+    });
+    it('handles large world coordinates with tiny edge jitter in combinePolygons and clipPolygons', () => {
+        const bx = 1756365.7899127123;
+        const by = 857957.0470634339;
+        const a: number[][][][] = [
+            [
+                [
+                    [bx, by],
+                    [bx + 100, by],
+                    [bx + 100, by + 100],
+                    [bx, by + 100],
+                ],
+            ],
+        ];
+        const b: number[][][][] = [
+            [
+                [
+                    [bx + 1e-10, by - 1e-10],
+                    [bx + 50, by + 1e-10],
+                    [bx + 50, by + 100],
+                    [bx, by + 100 - 1e-10],
+                ],
+            ],
+        ];
+        const union = combinePolygons(a, b, 'union');
+        const diff = combinePolygons(a, b, 'difference');
+        const inter = combinePolygons(a, b, 'intersection');
+        const clipped = clipPolygons(a, { minX: bx + 20, minY: by, maxX: bx + 80, maxY: by + 100 });
+        expect(union.length).toBeGreaterThan(0);
+        expect(diff.length).toBeGreaterThan(0);
+        expect(inter.length).toBeGreaterThan(0);
+        expect(clipped.length).toBeGreaterThan(0);
+        const areaOf = (mp: number[][][][]) =>
+            mp.reduce(
+                (sum, poly) =>
+                    sum +
+                    poly.reduce((ps, ring, rIdx) => {
+                        let s = 0;
+                        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                            s += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+                        }
+                        return ps + (rIdx === 0 ? Math.abs(s) : -Math.abs(s)) * 0.5;
+                    }, 0),
+                0
+            );
+        expect(areaOf(union)).toBeCloseTo(10000, 1);
+        expect(areaOf(diff)).toBeCloseTo(5000, 1);
+        expect(areaOf(inter)).toBeCloseTo(5000, 1);
+        expect(areaOf(clipped)).toBeCloseTo(6000, 1);
     });
 });

@@ -232,7 +232,34 @@ export class TileRenderer {
                 if (!this.disposed) throw error;
             }
         };
-        await Promise.all(visible.map(tile => load(tile, true)));
+        const uncached: Tile[] = [];
+        for (const tile of visible) {
+            const prefix = `${project.projectId}:${tileKey(tile)}:${this.tileVersions.get(tileKey(tile))}:${solo ?? ''}:${exclusion}:`;
+            const key = `${prefix}${size}`,
+                existing = this.cache.get(key);
+            if (existing) {
+                existing.lastUsed = ++this.clock;
+                paint(tile, existing.image);
+                continue;
+            }
+            const fallback = [...this.cache.entries()].find(([k]) => k.startsWith(prefix));
+            if (fallback) {
+                fallback[1].lastUsed = ++this.clock;
+                paint(tile, fallback[1].image);
+            }
+            uncached.push(tile);
+        }
+        if (uncached.length) {
+            let cursor = 0;
+            const concurrency = Math.min(4, uncached.length);
+            const runNext = async () => {
+                while (cursor < uncached.length && !this.disposed && generation === this.generation) {
+                    const tile = uncached[cursor++];
+                    await load(tile, true);
+                }
+            };
+            await Promise.all(Array.from({ length: concurrency }, runNext));
+        }
         if (!this.disposed && generation === this.generation) {
             const near = {
                 minX: viewport.minX - 256,
@@ -267,7 +294,21 @@ export class TileRenderer {
     }
 
     private previewSvg(project: Project, tile: Tile, solo?: string | null): Promise<string> {
-        if (!this.worker) return Promise.resolve(generateTileSvg(project, tile, { solo, styled: true }));
+        if (!this.worker) {
+            return new Promise<string>((resolve, reject) => {
+                setTimeout(() => {
+                    if (this.disposed) {
+                        reject(new DOMException('Renderer disposed', 'AbortError'));
+                        return;
+                    }
+                    try {
+                        resolve(generateTileSvg(project, tile, { solo, styled: true }));
+                    } catch (error) {
+                        reject(error);
+                    }
+                }, 0);
+            });
+        }
         return new Promise<string>((resolve, reject) => {
             const id = ++this.workerSequence;
             this.workerPending.set(id, { resolve, reject });

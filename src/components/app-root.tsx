@@ -33,7 +33,7 @@ import {
     FiType,
     FiX,
 } from 'react-icons/fi';
-import { MdDownload, MdGridOn, MdRedo, MdUndo, MdUpload } from 'react-icons/md';
+import { MdAutoAwesome, MdDownload, MdGridOn, MdRedo, MdUndo, MdUpload } from 'react-icons/md';
 import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
 import {
     clampSidebarSplit,
@@ -743,6 +743,17 @@ export default function App() {
                 >
                     <MdGridOn size={16} />
                 </ActionIcon>
+                <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    size={32}
+                    aria-label={t('worldGen.title')}
+                    title={t('worldGen.title')}
+                    disabled={!!preview || draft || busy}
+                    onClick={() => setDialog('generate')}
+                >
+                    <MdAutoAwesome size={16} />
+                </ActionIcon>
             </WindowHeader>
             <RMPage className="editor-page">
                 <input
@@ -975,6 +986,19 @@ export default function App() {
                         {mobileTab === 'tools' ? (
                             <div className="mobile-tools">
                                 {toolList}
+                                <Button
+                                    variant="default"
+                                    size="sm"
+                                    className="quiet-button"
+                                    disabled={!!preview || draft || busy}
+                                    onClick={() => {
+                                        setMobileTab(null);
+                                        setDialog('generate');
+                                    }}
+                                >
+                                    <MdAutoAwesome />
+                                    {t('worldGen.title')}
+                                </Button>
                                 <Button
                                     variant="default"
                                     size="sm"

@@ -13,12 +13,14 @@ import {
     type Tile,
 } from '../core/model';
 import { isAvailableBlock, landGrid, missingTilesBetweenBlocks } from '../core/land-panel';
+import { formatDimensionsKm } from '../core/map-scale';
 interface Props {
     project: Project;
     onCommit: (change: (draft: Project) => void) => void;
     onClose: () => void;
+    onOpenGenerator?: () => void;
 }
-export function LandPanel({ project, onCommit, onClose }: Props) {
+export function LandPanel({ project, onCommit, onClose, onOpenGenerator }: Props) {
     const { t } = useTranslation();
     const [end, setEnd] = useState<Tile | null>(null);
     const start = useRef<Tile | null>(null),
@@ -28,6 +30,7 @@ export function LandPanel({ project, onCommit, onClose }: Props) {
     const keys = useMemo(() => new Set(project.tiles.map(tileKey)), [project.tiles]);
     const blocks = useMemo(() => ownedBlocks(project.tiles), [project.tiles]);
     const blockKeys = useMemo(() => new Set(blocks.map(tileKey)), [blocks]);
+    const dimensions = useMemo(() => formatDimensionsKm(blocks), [blocks]);
     const { minX, maxX, minY, maxY, cell, columns, rows, width, height } = landGrid(blocks);
     useEffect(() => {
         const instance = new TileRenderer(32 * 1024 * 1024);
@@ -164,12 +167,22 @@ export function LandPanel({ project, onCommit, onClose }: Props) {
                 </div>
             </div>
             <div className="land-footer">
-                <span>
-                    {blocks.length} {t('tiles')}
-                </span>
-                <Button variant="default" onClick={onClose}>
-                    {t('finish')}
-                </Button>
+                <div className="land-footer-meta">
+                    <span>
+                        {blocks.length} {t('tiles')}
+                    </span>
+                    {dimensions && <span>· {dimensions}</span>}
+                </div>
+                <div className="land-footer-actions">
+                    {onOpenGenerator && (
+                        <Button variant="subtle" onClick={onOpenGenerator}>
+                            {t('worldGen.openPanel')}
+                        </Button>
+                    )}
+                    <Button variant="default" onClick={onClose}>
+                        {t('finish')}
+                    </Button>
+                </div>
             </div>
         </div>
     );

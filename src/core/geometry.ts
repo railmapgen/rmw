@@ -436,6 +436,69 @@ export function geometryBounds(feature: Feature): Bounds {
             [w, h],
             [-w, h],
         ].map(([x, y]) => ({ x: g.position.x + x * c - y * s, y: g.position.y + x * s + y * c }));
+    } else if (g.type === 'polygon' && g.curve !== 'bezier') {
+        let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
+        for (const polygon of g.polygons) {
+            let validPolygon = false;
+            let pMinX = Infinity,
+                pMinY = Infinity,
+                pMaxX = -Infinity,
+                pMaxY = -Infinity;
+            for (const ring of polygon) {
+                const len = ring.length;
+                if (len < 3) continue;
+                let distinctCount = 0;
+                let prevX = NaN,
+                    prevY = NaN;
+                let firstX = 0,
+                    firstY = 0;
+                let rMinX = Infinity,
+                    rMinY = Infinity,
+                    rMaxX = -Infinity,
+                    rMaxY = -Infinity;
+                for (let i = 0; i < len; i++) {
+                    const x = ring[i][0],
+                        y = ring[i][1];
+                    if (i > 0 && x === prevX && y === prevY) continue;
+                    prevX = x;
+                    prevY = y;
+                    if (distinctCount === 0) {
+                        firstX = x;
+                        firstY = y;
+                    }
+                    distinctCount++;
+                    if (x < rMinX) rMinX = x;
+                    if (y < rMinY) rMinY = y;
+                    if (x > rMaxX) rMaxX = x;
+                    if (y > rMaxY) rMaxY = y;
+                }
+                if (distinctCount > 1 && prevX === firstX && prevY === firstY) distinctCount--;
+                if (distinctCount >= 3) {
+                    validPolygon = true;
+                    if (rMinX < pMinX) pMinX = rMinX;
+                    if (rMinY < pMinY) pMinY = rMinY;
+                    if (rMaxX > pMaxX) pMaxX = rMaxX;
+                    if (rMaxY > pMaxY) pMaxY = rMaxY;
+                }
+            }
+            if (validPolygon) {
+                if (pMinX < minX) minX = pMinX;
+                if (pMinY < minY) minY = pMinY;
+                if (pMaxX > maxX) maxX = pMaxX;
+                if (pMaxY > maxY) maxY = pMaxY;
+            }
+        }
+        if (minX === Infinity) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+        const pad =
+            feature.kind === 'building'
+                ? 0.5
+                : feature.kind.startsWith('road-') || feature.kind.startsWith('rail-')
+                  ? Math.max(4, (DEFAULT_LINE_WIDTHS[feature.kind] ?? 2) * 2)
+                  : 0;
+        return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
     } else if (g.type === 'polygon')
         points = g.curve === 'bezier' ? cubicSegments(g).flatMap(s => [s.start, s.c1, s.c2, s.end]) : sampleGeometry(g);
     else {
@@ -486,20 +549,124 @@ export function translateFeature(feature: Feature, dx: number, dy: number): Feat
     };
 }
 
-export function combinePolygons(a: MultiPolygon, b: MultiPolygon, op: 'union' | 'difference'): MultiPolygon {
-    return normalizePolygons(polygonClipping[op](a as ClippingMultiPolygon, b as ClippingMultiPolygon));
+type PolygonClipOp = 'union' | 'difference' | 'intersection';
+
+function computePolygonOrigin(a: MultiPolygon, b: MultiPolygon): [number, number] {
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const mp of [a, b]) {
+        for (const poly of mp) {
+            for (const ring of poly) {
+                for (const [x, y] of ring) {
+                    if (x < minX) minX = x;
+                    if (y < minY) minY = y;
+                }
+            }
+        }
+    }
+    return Number.isFinite(minX) && Number.isFinite(minY) ? [Math.floor(minX), Math.floor(minY)] : [0, 0];
 }
+
+function ringShoelaceArea(ring: number[][]): number {
+    let area = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    }
+    return Math.abs(area) * 0.5;
+}
+
+function transformPolygons(mp: MultiPolygon, dx: number, dy: number, snap?: number): MultiPolygon {
+    const out: MultiPolygon = [];
+    for (const poly of mp) {
+        const rings: number[][][] = [];
+        for (let rIdx = 0; rIdx < poly.length; rIdx++) {
+            const raw = poly[rIdx];
+            const ring: number[][] = [];
+            for (const [rx, ry] of raw) {
+                let x = rx + dx;
+                let y = ry + dy;
+                if (snap !== undefined) {
+                    x = Math.round(x / snap) * snap;
+                    y = Math.round(y / snap) * snap;
+                }
+                const prev = ring[ring.length - 1];
+                if (!prev || prev[0] !== x || prev[1] !== y) {
+                    ring.push([x, y]);
+                }
+            }
+            while (
+                ring.length > 1 &&
+                ring[0][0] === ring[ring.length - 1][0] &&
+                ring[0][1] === ring[ring.length - 1][1]
+            ) {
+                ring.pop();
+            }
+            if (ring.length < 3 || (snap !== undefined && ringShoelaceArea(ring) < 1e-8)) {
+                if (rIdx === 0) break;
+                continue;
+            }
+            rings.push(ring);
+        }
+        if (rings.length > 0) out.push(rings);
+    }
+    return out;
+}
+
+function runPolygonClipping(a: MultiPolygon, b: MultiPolygon, op: PolygonClipOp): MultiPolygon {
+    if (op === 'difference') {
+        if (!a.length) return [];
+        if (!b.length) return normalizePolygons(a);
+    } else if (op === 'intersection') {
+        if (!a.length || !b.length) return [];
+    } else if (!a.length && !b.length) {
+        return [];
+    }
+
+    const [ox, oy] = computePolygonOrigin(a, b);
+    const snapLadder: (number | undefined)[] = [undefined, 1e-3, 1e-2, 0.1];
+
+    for (const snap of snapLadder) {
+        const sa = transformPolygons(a, -ox, -oy, snap);
+        const sb = transformPolygons(b, -ox, -oy, snap);
+        if (op === 'intersection' && (!sa.length || !sb.length)) return [];
+        if (op === 'difference') {
+            if (!sa.length) return [];
+            if (!sb.length) return normalizePolygons(a);
+        } else if (op === 'union' && !sa.length && !sb.length) {
+            return [];
+        }
+        try {
+            const raw = polygonClipping[op](sa as ClippingMultiPolygon, sb as ClippingMultiPolygon) as MultiPolygon;
+            return normalizePolygons(transformPolygons(raw, ox, oy));
+        } catch {
+            // Retry with progressively coarser local-coordinate quantization when polygon-clipping
+            // hits SweepLine / RingOut floating-point degeneracies.
+        }
+    }
+
+    if (op === 'difference') return normalizePolygons(a);
+    if (op === 'union') return normalizePolygons([...a, ...b]);
+    return [];
+}
+
+export function combinePolygons(a: MultiPolygon, b: MultiPolygon, op: PolygonClipOp): MultiPolygon {
+    return runPolygonClipping(a, b, op);
+}
+
 export function clipPolygons(polygons: MultiPolygon, b: Bounds): MultiPolygon {
-    return normalizePolygons(
-        polygonClipping.intersection(polygons as ClippingMultiPolygon, [
+    return combinePolygons(
+        polygons,
+        [
             [
-                [b.minX, b.minY],
-                [b.maxX, b.minY],
-                [b.maxX, b.maxY],
-                [b.minX, b.maxY],
-                [b.minX, b.minY],
+                [
+                    [b.minX, b.minY],
+                    [b.maxX, b.minY],
+                    [b.maxX, b.maxY],
+                    [b.minX, b.maxY],
+                ],
             ],
-        ]) as MultiPolygon
+        ],
+        'intersection'
     );
 }
 

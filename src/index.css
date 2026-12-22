@@ -915,6 +915,137 @@ a:not([class*='mantine-']) {
     color: var(--text-muted);
     font-size: 11px;
 }
+.land-footer-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.land-footer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.world-gen-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.world-gen-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+.world-gen-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+.world-gen-field .mantine-SegmentedControl-label {
+    padding-inline: 4px;
+}
+.world-gen-selection-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.world-gen-preview-frame {
+    position: relative;
+}
+.world-gen-preview-loading {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-line);
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.2;
+    pointer-events: none;
+}
+.world-gen-scroll {
+    display: flex;
+    justify-content: center;
+    overflow: auto;
+    max-height: 52vh;
+    padding: 10px;
+    background: var(--soft);
+    border: 1px solid var(--panel-line);
+    border-radius: 10px;
+}
+.world-gen-grid {
+    position: relative;
+    flex-shrink: 0;
+    user-select: none;
+}
+.world-gen-cell {
+    position: absolute;
+    z-index: 2;
+    padding: 3px;
+    border: 2px solid transparent;
+    background: transparent !important;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.world-gen-cell.is-blank {
+    border-color: rgba(131, 165, 139, 0.55);
+}
+.world-gen-cell.is-populated {
+    border-color: rgba(120, 130, 122, 0.35);
+}
+.world-gen-cell.is-selected {
+    border-color: var(--accent);
+    background: rgba(23, 107, 88, 0.16) !important;
+}
+.world-gen-badge {
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.86);
+    color: #27382f;
+    font-weight: 600;
+    pointer-events: none;
+    white-space: nowrap;
+}
+.world-gen-cell.is-selected .world-gen-badge {
+    background: var(--accent);
+    color: #fff;
+}
+.world-gen-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.world-gen-field {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.world-gen-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--panel-line);
+}
+@media (max-width: 720px) {
+    .world-gen-layout {
+        grid-template-columns: 1fr;
+    }
+}
 .readonly-preview {
     height: 100%;
     overflow: auto;

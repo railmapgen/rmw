@@ -221,5 +221,44 @@
         "imageTooBig": "The image is too big for your browser to generate!",
         "confirm": "Download",
         "done": "Image exported"
+    },
+    "worldGen": {
+        "title": "Generate world",
+        "openPanel": "Generate world…",
+        "openExpand": "Expand plots",
+        "intro": "Select plots to generate terrain, water, and optional roads or buildings from a deterministic seed.",
+        "style": "Terrain style",
+        "styles": {
+            "plain": "Plain",
+            "mountain": "Mountain",
+            "hills": "Hills",
+            "coastal": "Coastal",
+            "island": "Island",
+            "fjord": "Fjord"
+        },
+        "seed": "Random seed",
+        "randomizeSeed": "Randomize seed",
+        "densityExtreme": "Extreme",
+        "coreSize": "Urban core size",
+        "coreSizes": {
+            "small": "Small",
+            "medium": "Medium",
+            "large": "Large",
+            "huge": "Huge"
+        },
+        "options": "Include",
+        "includeRoads": "Roads",
+        "includeBuildings": "Buildings",
+        "selectBlank": "Blank only ({{count}})",
+        "selectAll": "Select all ({{count}})",
+        "selectedSummary": "{{count}} of {{total}} plots selected",
+        "blankBadge": "Blank",
+        "populatedBadge": "Filled",
+        "generate": "Generate selected",
+        "continueGenerate": "Continue generation",
+        "regenerate": "Regenerate selected",
+        "regenerateConfirm": "Some selected plots already contain features. Replace features inside those plots?",
+        "noSelection": "Select at least one plot to generate.",
+        "loadingPreview": "Loading plot preview…"
     }
 }
