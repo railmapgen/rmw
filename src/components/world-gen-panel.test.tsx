@@ -469,7 +469,12 @@ describe('WorldGenPanel', () => {
         const loadSpy = vi.spyOn(worldGenNames, 'loadNamePool').mockRejectedValueOnce(new Error('network error'));
 
         const panel = setup();
-        await waitFor(() => expect(panel.onNotify).toHaveBeenCalledWith('worldGen.namePoolError'));
+        await waitFor(() =>
+            expect(panel.onNotify).toHaveBeenCalledWith('worldGen.namePoolError', {
+                title: 'error',
+                status: 'error',
+            })
+        );
         expect(panel.getByRole('button', { name: 'worldGen.generate' })).toBeDisabled();
         expect(loadSpy).toHaveBeenCalledOnce();
         expect(errSpy).toHaveBeenCalled();

@@ -9,6 +9,12 @@ import { LandPanel } from './land-panel';
 import { WorldGenPanel } from './world-gen-panel';
 
 export type AppDialog = 'projects' | 'land' | 'generate' | 'help' | 'new' | 'info' | null;
+export type ToastStatus = 'info' | 'success' | 'warning' | 'error';
+export interface ToastOptions {
+    title?: string;
+    status?: ToastStatus;
+    duration?: number;
+}
 
 const helpRows = [
     ['bezier', 'bezier'],
@@ -35,7 +41,7 @@ interface Props {
     loadExample: () => Promise<void>;
     openProject: (project: Project, existing?: boolean) => Promise<void>;
     commit: (change: (draft: Project) => void) => void;
-    notify: (message: string) => void;
+    notify: (message: string, options?: ToastOptions) => void;
 }
 
 export function AppDialogs({
