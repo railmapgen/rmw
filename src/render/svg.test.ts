@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createProject, type Feature } from '../core/model';
+import { clipPolygons } from '../core/geometry';
+import { createProject, type Feature, type MultiPolygon } from '../core/model';
 import { generateTileSvg, PREVIEW_STYLE_CSS, renderFeaturesMarkup } from './svg';
 
 it('keeps the terrain and water preview colors opaque without changing their appearance on map paper', () => {
@@ -287,5 +288,74 @@ describe('automatic feature names', () => {
         ]);
         expect(markup).toContain('Main St');
         expect(markup.lastIndexOf('<text')).toBeGreaterThan(markup.lastIndexOf('<path'));
+    });
+
+    it('skips polygon clipping for styled live previews while retaining clipping for exports', () => {
+        const p = createProject(),
+            tile = p.tiles[0],
+            x = tile.x * 256,
+            y = tile.y * 256;
+        p.features = [
+            {
+                id: 'park-edge',
+                name: '',
+                kind: 'area-park',
+                layerId: p.layers.find(l => l.category === 'terrain')!.id,
+                geometry: {
+                    type: 'polygon',
+                    polygons: [
+                        [
+                            [
+                                [x + 200, y + 20],
+                                [x + 320, y + 20],
+                                [x + 320, y + 80],
+                                [x + 200, y + 80],
+                            ],
+                        ],
+                    ],
+                },
+            },
+        ];
+        expect(generateTileSvg(p, tile, { styled: true })).toContain('320');
+        expect(generateTileSvg(p, tile, { styled: false })).not.toContain('320');
+    });
+
+    it('fast-paths clipPolygons when completely inside or outside bounds', () => {
+        const bounds = { minX: 0, minY: 0, maxX: 256, maxY: 256 };
+        const inside: MultiPolygon = [
+            [
+                [
+                    [10, 10],
+                    [50, 10],
+                    [50, 50],
+                    [10, 50],
+                ],
+            ],
+        ];
+        const outside: MultiPolygon = [
+            [
+                [
+                    [300, 10],
+                    [350, 10],
+                    [350, 50],
+                    [300, 50],
+                ],
+            ],
+        ];
+        const straddling: MultiPolygon = [
+            [
+                [
+                    [200, 10],
+                    [300, 10],
+                    [300, 50],
+                    [200, 50],
+                ],
+            ],
+        ];
+        expect(clipPolygons(inside, bounds)).toBe(inside);
+        expect(clipPolygons(outside, bounds)).toEqual([]);
+        const clipped = clipPolygons(straddling, bounds);
+        expect(clipped.length).toBe(1);
+        expect(Math.max(...clipped[0][0].map(pt => pt[0]))).toBeCloseTo(256);
     });
 });

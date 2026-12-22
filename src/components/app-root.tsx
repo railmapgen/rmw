@@ -1,6 +1,8 @@
 import {
+    memo,
     useCallback,
     useEffect,
+    useMemo,
     useRef,
     useState,
     type KeyboardEvent as ReactKeyboardEvent,
@@ -68,6 +70,13 @@ import { PREVIEW_STYLE_CSS } from '../render/svg';
 import type { SelectionMode } from '../core/selection';
 import rmgRuntime from '@railmapgen/rmg-runtime';
 
+const MemoWindowHeader = memo(WindowHeader);
+const MemoAppContextToolbar = memo(AppContextToolbar);
+const MemoLayerPanel = memo(LayerPanel);
+const MemoPropertiesPanel = memo(PropertiesPanel);
+const MemoAppDialogs = memo(AppDialogs);
+const MemoExportImageModal = memo(ExportImageModal);
+
 const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
     { id: 'select', icon: FiMousePointer, key: 'F' },
     { id: 'pan', icon: FiMove, key: 'G' },
@@ -92,6 +101,8 @@ export default function App() {
     const { setColorScheme } = useMantineColorScheme();
     const editor = useEditor(),
         { project, commit, transient } = editor;
+    const editorViewRef = useRef(editor.view);
+    editorViewRef.current = editor.view;
     const { t, i18n } = useTranslation();
     const [tool, setTool] = useState<Tool>('select');
     const [drawingStyles, setDrawingStyles] = useState<Partial<Record<CategoryId, Partial<DrawingStyle>>>>({});
@@ -351,7 +362,7 @@ export default function App() {
         });
         savedStyles.current.set(drawingTool, next);
     }
-    const deleteSelection = () => {
+    const deleteSelection = useCallback(() => {
         const ids = new Set(selectedIds.length ? selectedIds : selectedId ? [selectedId] : []);
         const editableIds = editableSelectionIds(project, ids, solo);
         if (!editableIds.size) return;
@@ -360,12 +371,12 @@ export default function App() {
             d.features = d.features.filter(f => !editableIds.has(f.id));
         });
         selectMany([...ids].filter(id => !editableIds.has(id)));
-    };
+    }, [selectedIds, selectedId, project, solo, commit, selectMany]);
     const buildCurrentMapPackage = useCallback(async () => {
         if (!editor.ready || busy || draft || preview || publishing.current) throw new Error(t('mapNotReady'));
         publishing.current = true;
         try {
-            const { blob, project: published } = await buildPackage(project);
+            const { blob, project: published } = await buildPackage({ ...project, view: editorViewRef.current });
             // Keep edits made during publication and never move a revision backwards.
             transient(d => {
                 if (d.projectId === published.projectId) d.revision = Math.max(d.revision, published.revision);
@@ -380,7 +391,10 @@ export default function App() {
     function exportConfig() {
         if (busy || preview || draft || !editor.ready) return;
         try {
-            download(exportProjectConfig(project), `${projectExportName(project.name)}.rmw`);
+            download(
+                exportProjectConfig({ ...project, view: editorViewRef.current }),
+                `${projectExportName(project.name)}.rmw`
+            );
             notify(t('configExportDone'), { status: 'success' });
         } catch (error) {
             notify(String(error), { title: t('error'), status: 'error' });
@@ -578,82 +592,154 @@ export default function App() {
             ))}
         </>
     );
-    const layerPanel = (
-        <LayerPanel
-            project={project}
-            selectedId={selectedId}
-            solo={solo}
-            onSolo={setSolo}
-            onActiveLayer={id =>
-                transient(d => {
-                    d.activeLayerId = id;
-                })
-            }
-            onCommit={commit}
-        />
+    const handleActiveLayer = useCallback(
+        (id: string) =>
+            transient(d => {
+                d.activeLayerId = id;
+            }),
+        [transient]
     );
-    const properties = (
-        <PropertiesPanel
-            project={project}
-            selectedId={tool === 'select' ? selectedId : null}
-            selectedIds={tool === 'select' ? selectedIds : []}
-            onSelectFeature={id => {
-                setSelectionMode('single');
-                select(id);
-            }}
-            nodeIndex={tool === 'select' ? nodeIndex : null}
-            onCommit={commit}
-            onDelete={deleteSelection}
-            onResume={() => {
-                const feature = project.features.find(f => f.id === selectedId);
-                if (!feature) return;
-                setTool(categoryOf(feature.kind, feature.geometry));
-                setResumedStyle({ kind: feature.kind, mode: 'bezier' });
-                setTimeout(() => canvas.current?.resume(), 0);
-            }}
-            onDeletePoint={() => canvas.current?.removePoint()}
-            onInsertPoint={() => canvas.current?.insertPoint()}
-        />
+    const handleSelectFeature = useCallback(
+        (id: string) => {
+            setSelectionMode('single');
+            select(id);
+        },
+        [select]
+    );
+    const handleResume = useCallback(() => {
+        const feature = project.features.find(f => f.id === selectedId);
+        if (!feature) return;
+        setTool(categoryOf(feature.kind, feature.geometry));
+        setResumedStyle({ kind: feature.kind, mode: 'bezier' });
+        setTimeout(() => canvas.current?.resume(), 0);
+    }, [project.features, selectedId]);
+    const handleDeletePoint = useCallback(() => canvas.current?.removePoint(), []);
+    const handleInsertPoint = useCallback(() => canvas.current?.insertPoint(), []);
+    const handleHelp = useCallback(() => setDialog('help'), []);
+    const handleLanguage = useCallback(
+        (language: string) => {
+            const next = resolveLanguage(language);
+            rmgRuntime.setLanguage(next);
+            void i18n.changeLanguage(next);
+            void db.setSetting('language', next);
+        },
+        [i18n]
+    );
+    const handleContinue = useCallback((nextKind: typeof kind) => setResumedStyle({ kind: nextKind, mode }), [mode]);
+    const handleCreated = useCallback(() => setTool('select'), []);
+    const handleOpenFile = useCallback(() => file.current?.click(), []);
+    const handleCloseExportImage = useCallback(() => setExportImageOpen(false), []);
+    const activeLayer = useMemo(
+        () => project.layers.find(layer => layer.id === project.activeLayerId),
+        [project.layers, project.activeLayerId]
+    );
+    const handleSelectionModeChange = useCallback((value: SelectionMode) => {
+        setSelectionMode(value);
+        setNodeIndex(null);
+    }, []);
+    const changeDrawingStyleRef = useRef(changeDrawingStyle);
+    changeDrawingStyleRef.current = changeDrawingStyle;
+    const handleModeChange = useCallback((value: typeof mode) => changeDrawingStyleRef.current({ mode: value }), []);
+    const handleKindChange = useCallback((value: typeof kind) => changeDrawingStyleRef.current({ kind: value }), []);
+    const handleBuildingModeChange = useCallback(
+        (value: typeof buildingMode) => changeDrawingStyleRef.current({ buildingMode: value }),
+        []
+    );
+    const handlePopulationDensityChange = useCallback(
+        (value: typeof populationDensity) => changeDrawingStyleRef.current({ populationDensity: value }),
+        []
+    );
+    const handleBuildingSizeChange = useCallback(
+        (value: typeof buildingSize) => changeDrawingStyleRef.current({ buildingSize: value }),
+        []
+    );
+    const handleBrushSizeChange = useCallback(
+        (value: typeof brushSize) => changeDrawingStyleRef.current({ brushSize: value }),
+        []
+    );
+    const handleBrushDensityChange = useCallback(
+        (value: typeof brushDensity) => changeDrawingStyleRef.current({ brushDensity: value }),
+        []
+    );
+    const layerPanel = useMemo(
+        () => (
+            <MemoLayerPanel
+                project={project}
+                selectedId={selectedId}
+                solo={solo}
+                onSolo={setSolo}
+                onActiveLayer={handleActiveLayer}
+                onCommit={commit}
+            />
+        ),
+        [project, selectedId, solo, handleActiveLayer, commit]
+    );
+    const properties = useMemo(
+        () => (
+            <MemoPropertiesPanel
+                project={project}
+                selectedId={tool === 'select' ? selectedId : null}
+                selectedIds={tool === 'select' ? selectedIds : []}
+                onSelectFeature={handleSelectFeature}
+                nodeIndex={tool === 'select' ? nodeIndex : null}
+                onCommit={commit}
+                onDelete={deleteSelection}
+                onResume={handleResume}
+                onDeletePoint={handleDeletePoint}
+                onInsertPoint={handleInsertPoint}
+            />
+        ),
+        [
+            project,
+            tool,
+            selectedId,
+            selectedIds,
+            handleSelectFeature,
+            nodeIndex,
+            commit,
+            deleteSelection,
+            handleResume,
+            handleDeletePoint,
+            handleInsertPoint,
+        ]
+    );
+    const loadExampleRef = useRef(loadExample);
+    loadExampleRef.current = loadExample;
+    const stableLoadExample = useCallback(() => loadExampleRef.current(), []);
+    const headerLeading = useMemo(
+        () => (
+            <>
+                <Button
+                    variant="subtle"
+                    color="gray"
+                    size="sm"
+                    className="project-switch"
+                    leftSection={<FiMap size={16} aria-hidden="true" />}
+                    rightSection={<FiChevronDown size={14} aria-hidden="true" />}
+                    aria-haspopup="dialog"
+                    aria-expanded={dialog === 'projects'}
+                    disabled={draft || busy || !editor.ready}
+                    onClick={() => void library()}
+                >
+                    <span>{project.name}</span>
+                </Button>
+                <div
+                    className={`save-state ${editor.status}`}
+                    title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
+                >
+                    {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
+                    <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
+                </div>
+            </>
+        ),
+        [dialog, draft, busy, editor.ready, editor.status, editor.saveError, project.name, t]
     );
     return (
         <RMWindow
             className={`rmw-app ${preview ? 'preview-mode' : ''} ${resizingSidebar ? 'resizing-sidebar' : ''}`}
             data-theme={theme}
         >
-            <WindowHeader
-                onHelp={() => setDialog('help')}
-                onLanguage={language => {
-                    const next = resolveLanguage(language);
-                    rmgRuntime.setLanguage(next);
-                    void i18n.changeLanguage(next);
-                    void db.setSetting('language', next);
-                }}
-                leading={
-                    <>
-                        <Button
-                            variant="subtle"
-                            color="gray"
-                            size="sm"
-                            className="project-switch"
-                            leftSection={<FiMap size={16} aria-hidden="true" />}
-                            rightSection={<FiChevronDown size={14} aria-hidden="true" />}
-                            aria-haspopup="dialog"
-                            aria-expanded={dialog === 'projects'}
-                            disabled={draft || busy || !editor.ready}
-                            onClick={() => void library()}
-                        >
-                            <span>{project.name}</span>
-                        </Button>
-                        <div
-                            className={`save-state ${editor.status}`}
-                            title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
-                        >
-                            {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
-                            <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
-                        </div>
-                    </>
-                }
-            >
+            <MemoWindowHeader onHelp={handleHelp} onLanguage={handleLanguage} leading={headerLeading}>
                 {transferPending && (
                     <Button size="xs" variant="default" onClick={() => activeTransfer.current?.cancel()}>
                         {t('cancelTransfer')}
@@ -769,7 +855,7 @@ export default function App() {
                 >
                     <MdAutoAwesome size={16} />
                 </ActionIcon>
-            </WindowHeader>
+            </MemoWindowHeader>
             <RMPage className="editor-page">
                 <input
                     type="file"
@@ -788,7 +874,7 @@ export default function App() {
                         <div className="tool-list">{toolList}</div>
                     </aside>
                     <main className="map-workspace">
-                        <AppContextToolbar
+                        <MemoAppContextToolbar
                             tool={tool}
                             selectionMode={selectionMode}
                             mode={mode}
@@ -800,20 +886,17 @@ export default function App() {
                             buildingSize={buildingSize}
                             brushSize={brushSize}
                             brushDensity={brushDensity}
-                            activeLayer={project.layers.find(layer => layer.id === project.activeLayerId)}
-                            onSelectionModeChange={value => {
-                                setSelectionMode(value);
-                                setNodeIndex(null);
-                            }}
-                            onModeChange={mode => changeDrawingStyle({ mode })}
-                            onKindChange={kind => changeDrawingStyle({ kind })}
+                            activeLayer={activeLayer}
+                            onSelectionModeChange={handleSelectionModeChange}
+                            onModeChange={handleModeChange}
+                            onKindChange={handleKindChange}
                             onSnapChange={setSnapEnabled}
                             onPolygonOpChange={setPolygonOp}
-                            onBuildingModeChange={buildingMode => changeDrawingStyle({ buildingMode })}
-                            onPopulationDensityChange={populationDensity => changeDrawingStyle({ populationDensity })}
-                            onBuildingSizeChange={buildingSize => changeDrawingStyle({ buildingSize })}
-                            onBrushSizeChange={brushSize => changeDrawingStyle({ brushSize })}
-                            onBrushDensityChange={brushDensity => changeDrawingStyle({ brushDensity })}
+                            onBuildingModeChange={handleBuildingModeChange}
+                            onPopulationDensityChange={handlePopulationDensityChange}
+                            onBuildingSizeChange={handleBuildingSizeChange}
+                            onBrushSizeChange={handleBrushSizeChange}
+                            onBrushDensityChange={handleBrushDensityChange}
                         />
                         <div className="canvas-container">
                             {preview ? (
@@ -822,6 +905,7 @@ export default function App() {
                                 <MapCanvas
                                     ref={canvas}
                                     project={project}
+                                    view={editor.view}
                                     tool={tool}
                                     kind={kind}
                                     mode={mode}
@@ -842,7 +926,7 @@ export default function App() {
                                     onSelectMany={selectMany}
                                     onNode={setNodeIndex}
                                     onDraft={onDraftChange}
-                                    onContinue={kind => setResumedStyle({ kind, mode })}
+                                    onContinue={handleContinue}
                                     onMessage={notify}
                                     onCommit={commit}
                                     onView={editor.setView}
@@ -852,18 +936,24 @@ export default function App() {
                                 {iconButton(t('fit'), FiMaximize, () => canvas.current?.fit())}
                                 <span />
                                 {iconButton(t('zoomOut'), FiMinus, () =>
-                                    editor.setView({ ...project.view, scale: Math.max(0.04, project.view.scale / 1.3) })
+                                    editor.setView({
+                                        ...editor.view,
+                                        scale: Math.max(0.04, editor.view.scale / 1.3),
+                                    })
                                 )}
                                 <Button
                                     variant="subtle"
                                     size="sm"
                                     className="zoom-label"
-                                    onClick={() => editor.setView({ ...project.view, scale: 1 })}
+                                    onClick={() => editor.setView({ ...editor.view, scale: 1 })}
                                 >
-                                    {Math.round(project.view.scale * 100)}%
+                                    {Math.round(editor.view.scale * 100)}%
                                 </Button>
                                 {iconButton(t('zoomIn'), FiPlus, () =>
-                                    editor.setView({ ...project.view, scale: Math.min(32, project.view.scale * 1.3) })
+                                    editor.setView({
+                                        ...editor.view,
+                                        scale: Math.min(32, editor.view.scale * 1.3),
+                                    })
                                 )}
                             </div>
                             {draft && (
@@ -1077,23 +1167,23 @@ export default function App() {
                         <span>{t('loading')}</span>
                     </div>
                 )}
-                <AppDialogs
+                <MemoAppDialogs
                     dialog={dialog}
                     project={project}
                     projectList={projectList}
                     busy={busy}
                     onChange={setDialog}
                     onProjectsChange={setProjectList}
-                    onCreated={() => setTool('select')}
-                    onOpenFile={() => file.current?.click()}
-                    loadExample={loadExample}
+                    onCreated={handleCreated}
+                    onOpenFile={handleOpenFile}
+                    loadExample={stableLoadExample}
                     openProject={editor.open}
                     commit={commit}
                     notify={notify}
                 />
-                <ExportImageModal
+                <MemoExportImageModal
                     opened={exportImageOpen}
-                    onClose={() => setExportImageOpen(false)}
+                    onClose={handleCloseExportImage}
                     project={project}
                     onNotify={notify}
                 />

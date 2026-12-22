@@ -63,6 +63,7 @@ vi.mock('../use-editor', () => ({
     },
     useEditor: () => ({
         project: state.project!,
+        view: state.project!.view,
         ready: state.ready,
         status: 'saved',
         saveError: '',

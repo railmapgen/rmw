@@ -1061,6 +1061,7 @@ describe('canvas pointer transactions', () => {
                 anchor => anchor.auto === false && !anchor.in.x && !anchor.in.y && !anchor.out.x && !anchor.out.y
             )
         ).toBe(true);
+        c.update({ project: { ...c.project } });
         act(() => c.ref.current!.insertPoint());
         edited = c.project.features[0].geometry;
         if (edited.type !== 'bezier') throw new Error('Expected Bezier');
@@ -2378,5 +2379,97 @@ describe('area selection and group translation', () => {
         up(c.host, 370, 280);
         expect(c.onCommit).toHaveBeenCalledTimes(1);
         expect(c.project.features).toEqual(originals.map(feature => translateFeature(feature, 10, 15)));
+    });
+});
+
+describe('touchpad and touchscreen gestures', () => {
+    it('pans on trackpad two-finger scroll and locks subsequent vertical deltas briefly', () => {
+        const onView = vi.fn<(view: Project['view']) => void>();
+        const c = setup({ onView });
+        const initial = { ...c.project.view };
+        fireEvent.wheel(c.host, { clientX: 400, clientY: 300, deltaX: 20, deltaY: 10, deltaMode: 0 });
+        expect(onView).toHaveBeenLastCalledWith({
+            ...initial,
+            x: initial.x + 20 / initial.scale,
+            y: initial.y + 10 / initial.scale,
+        });
+        const afterPan = onView.mock.lastCall![0];
+        // Flush RAF and send a vertical-only wheel event inside the 180ms pan lock window.
+        act(() => vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0](16));
+        fireEvent.wheel(c.host, { clientX: 400, clientY: 300, deltaX: 0, deltaY: 50, deltaMode: 0 });
+        act(() => vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0](32));
+        expect(onView).toHaveBeenLastCalledWith({
+            ...afterPan,
+            y: afterPan.y + 50 / afterPan.scale,
+        });
+    });
+
+    it('zooms anchored at pointer on trackpad ctrl+wheel pinch', () => {
+        const onView = vi.fn<(view: Project['view']) => void>();
+        const c = setup({ onView });
+        const initial = { ...c.project.view };
+        fireEvent.wheel(c.host, { clientX: 400, clientY: 300, deltaX: 0, deltaY: -20, deltaMode: 0, ctrlKey: true });
+        const pinched = onView.mock.lastCall![0];
+        expect(pinched.scale).toBeCloseTo(initial.scale * Math.exp(20 * 0.01));
+    });
+
+    it('zooms anchored at pointer on discrete mouse wheel', () => {
+        const onView = vi.fn<(view: Project['view']) => void>();
+        const c = setup({ onView });
+        const initial = { ...c.project.view };
+        fireEvent.wheel(c.host, { clientX: 400, clientY: 300, deltaX: 0, deltaY: -100, deltaMode: 0 });
+        const wheeled = onView.mock.lastCall![0];
+        expect(wheeled.scale).toBeCloseTo(initial.scale * Math.exp(100 * 0.0015));
+    });
+
+    it('hands off seamlessly from two-finger pinch to one-finger pan when lifting one finger', () => {
+        const onView = vi.fn<(view: Project['view']) => void>();
+        const c = setup({ tool: 'road', onView });
+        fireEvent.pointerDown(c.host, { pointerId: 1, clientX: 300, clientY: 300, button: 0, pointerType: 'touch' });
+        fireEvent.pointerDown(c.host, { pointerId: 2, clientX: 500, clientY: 300, button: 0, pointerType: 'touch' });
+        fireEvent.pointerMove(c.host, { pointerId: 2, clientX: 600, clientY: 300, button: 0, pointerType: 'touch' });
+        const afterPinch = onView.mock.lastCall![0];
+        expect(afterPinch.scale).toBeGreaterThan(c.project.view.scale);
+        // Lift finger 2, leaving finger 1 on the canvas.
+        fireEvent.pointerUp(c.host, { pointerId: 2, clientX: 600, clientY: 300, button: 0, pointerType: 'touch' });
+        // Moving finger 1 now pans without adding any drawing commits.
+        fireEvent.pointerMove(c.host, { pointerId: 1, clientX: 340, clientY: 320, button: 0, pointerType: 'touch' });
+        act(() => vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0](32));
+        expect(onView).toHaveBeenLastCalledWith({
+            ...afterPinch,
+            x: afterPinch.x - 40 / afterPinch.scale,
+            y: afterPinch.y - 20 / afterPinch.scale,
+        });
+        expect(c.onCommit).not.toHaveBeenCalled();
+    });
+
+    it('applies a 6px move slop on touch pointers before dragging a selected feature', () => {
+        const building: Feature = {
+            id: 'b1',
+            name: '',
+            kind: 'building',
+            layerId: 'building',
+            geometry: {
+                type: 'polygon',
+                polygons: [
+                    [
+                        [
+                            [point(380, 280).x, point(380, 280).y],
+                            [point(420, 280).x, point(420, 280).y],
+                            [point(420, 320).x, point(420, 320).y],
+                            [point(380, 320).x, point(380, 320).y],
+                        ],
+                    ],
+                ],
+            },
+        };
+        const c = setup({ tool: 'select', selectedId: 'b1' }, [building]);
+        fireEvent.pointerDown(c.host, { pointerId: 1, clientX: 400, clientY: 300, button: 0, pointerType: 'touch' });
+        fireEvent.pointerUp(c.host, { pointerId: 1, clientX: 404, clientY: 300, button: 0, pointerType: 'touch' });
+        expect(c.onCommit).not.toHaveBeenCalled();
+
+        fireEvent.pointerDown(c.host, { pointerId: 2, clientX: 400, clientY: 300, button: 0, pointerType: 'touch' });
+        fireEvent.pointerUp(c.host, { pointerId: 2, clientX: 410, clientY: 300, button: 0, pointerType: 'touch' });
+        expect(c.onCommit).toHaveBeenCalledTimes(1);
     });
 });
