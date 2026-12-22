@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Button, Checkbox, Loader, SegmentedControl, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Group, Loader, Modal, SegmentedControl, Text, TextInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { FiGrid, FiRefreshCw } from 'react-icons/fi';
 import { MdAutoAwesome } from 'react-icons/md';
@@ -102,6 +102,7 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         return new Set(blocks.map(tileKey));
     });
     const [generating, setGenerating] = useState(false);
+    const [confirmOpen, setConfirmOpen] = useState(false);
     const [previewLoading, setPreviewLoading] = useState(false);
 
     const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -252,9 +253,8 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         });
     };
 
-    const handleGenerate = async () => {
+    const runGenerate = async () => {
         if (!selectedBlocks.length || !namePool || generating) return;
-        if (hasPopulatedSelection && !window.confirm(t('worldGen.regenerateConfirm'))) return;
 
         const cleanSeed = seed.trim() || randomSeedString();
         setSeed(cleanSeed);
@@ -342,6 +342,15 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
             if (abortRef.current === controller) abortRef.current = null;
             if (mountedRef.current) setGenerating(false);
         }
+    };
+
+    const handleGenerate = () => {
+        if (!selectedBlocks.length || !namePool || generating) return;
+        if (hasPopulatedSelection) {
+            setConfirmOpen(true);
+            return;
+        }
+        void runGenerate();
     };
 
     const actionLabel = hasPopulatedSelection
@@ -563,11 +572,36 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
                     leftSection={<MdAutoAwesome size={16} />}
                     loading={generating}
                     disabled={!selectedBlocks.length || !namePool}
-                    onClick={() => void handleGenerate()}
+                    onClick={handleGenerate}
                 >
                     {actionLabel}
                 </Button>
             </div>
+
+            <Modal
+                opened={confirmOpen}
+                onClose={() => setConfirmOpen(false)}
+                title={t('worldGen.regenerate')}
+                size="sm"
+                centered
+            >
+                <Text size="sm">{t('worldGen.regenerateConfirm')}</Text>
+                <Group justify="flex-end" gap="xs" mt="lg">
+                    <Button variant="default" onClick={() => setConfirmOpen(false)}>
+                        {t('cancel')}
+                    </Button>
+                    <Button
+                        variant="filled"
+                        color="red"
+                        onClick={() => {
+                            setConfirmOpen(false);
+                            void runGenerate();
+                        }}
+                    >
+                        {t('confirm')}
+                    </Button>
+                </Group>
+            </Modal>
         </div>
     );
 }

@@ -207,7 +207,7 @@ describe('WorldGenPanel', () => {
         );
     });
 
-    it('asks confirmation before regenerating populated blocks and lets users toggle blocks manually', async () => {
+    it('asks confirmation via in-app modal before regenerating populated blocks and lets users toggle blocks manually', async () => {
         const project = createProject();
         const pool = await loadNamePool('en');
         project.features = generateBlocksFeatures({
@@ -219,19 +219,32 @@ describe('WorldGenPanel', () => {
             layers: project.layers,
             namePool: pool,
         });
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        const confirmSpy = vi.spyOn(window, 'confirm');
         const panel = setup(project);
 
         const button = panel.getByRole('button', { name: 'worldGen.regenerate' });
         await waitFor(() => expect(button).not.toBeDisabled());
         fireEvent.click(button);
 
-        expect(confirmSpy).toHaveBeenCalledOnce();
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(await panel.findByText('worldGen.regenerateConfirm')).toBeInTheDocument();
+
+        // Cancel closes the confirmation modal without committing.
+        fireEvent.click(panel.getByRole('button', { name: 'cancel' }));
+        await waitFor(() => expect(panel.queryByText('worldGen.regenerateConfirm')).not.toBeInTheDocument());
         expect(panel.onCommit).not.toHaveBeenCalled();
 
         // Toggling off the only selected block disables generation.
         fireEvent.click(panel.getByRole('button', { name: /0, 0/ }));
         expect(panel.getByRole('button', { name: 'worldGen.generate' })).toBeDisabled();
+
+        // Re-select and confirm in the modal proceeds with regeneration.
+        fireEvent.click(panel.getByRole('button', { name: /0, 0/ }));
+        fireEvent.click(panel.getByRole('button', { name: 'worldGen.regenerate' }));
+        expect(await panel.findByText('worldGen.regenerateConfirm')).toBeInTheDocument();
+        fireEvent.click(panel.getByRole('button', { name: 'confirm' }));
+        await waitFor(() => expect(panel.onCommit).toHaveBeenCalledOnce());
+        expect(panel.onClose).toHaveBeenCalledOnce();
     });
 
     it('picks road names matching the active UI language', async () => {
