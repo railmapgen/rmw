@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActionIcon, Button, Checkbox, Group, Loader, Modal, SegmentedControl, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Checkbox, Loader, SegmentedControl, Text, TextInput } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
 import { FiGrid, FiRefreshCw } from 'react-icons/fi';
 import { MdAutoAwesome } from 'react-icons/md';
@@ -32,6 +32,7 @@ import { detectBlankBlocks } from '../core/world-gen/client-utils';
 import { loadNamePool } from '../core/world-gen/names';
 import { randomSeedString } from '../core/world-gen/prng';
 import type { ToastOptions } from './app-dialogs';
+import { ConfirmModal } from './confirm-modal';
 import { db } from '../use-editor';
 import { generateBlocksFeaturesInWorker, isAbortError } from '../world-gen-client';
 
@@ -591,30 +592,16 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand, onNoti
                 </Button>
             </div>
 
-            <Modal
+            <ConfirmModal
                 opened={confirmOpen}
-                onClose={() => setConfirmOpen(false)}
                 title={t('worldGen.regenerate')}
-                size="sm"
-                centered
-            >
-                <Text size="sm">{t('worldGen.regenerateConfirm')}</Text>
-                <Group justify="flex-end" gap="xs" mt="lg">
-                    <Button variant="default" onClick={() => setConfirmOpen(false)}>
-                        {t('cancel')}
-                    </Button>
-                    <Button
-                        variant="filled"
-                        color="red"
-                        onClick={() => {
-                            setConfirmOpen(false);
-                            void runGenerate();
-                        }}
-                    >
-                        {t('confirm')}
-                    </Button>
-                </Group>
-            </Modal>
+                message={t('worldGen.regenerateConfirm')}
+                onClose={() => setConfirmOpen(false)}
+                onConfirm={() => {
+                    setConfirmOpen(false);
+                    void runGenerate();
+                }}
+            />
         </div>
     );
 }
