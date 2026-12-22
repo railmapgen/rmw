@@ -156,19 +156,6 @@ a:not([class*='mantine-']) {
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-.save-state {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text-muted);
-    white-space: nowrap;
-}
-.save-state.saved svg {
-    color: #629d79;
-}
-.save-state.error {
-    color: #bd6656;
-}
 .header-actions {
     margin-left: auto;
     display: flex;
@@ -1162,9 +1149,6 @@ a:not([class*='mantine-']) {
     }
 }
 @media (max-width: 1100px) {
-    .save-state span {
-        display: none;
-    }
     .header-open .button-text {
         display: none;
     }
@@ -1225,7 +1209,6 @@ a:not([class*='mantine-']) {
         letter-spacing: 1.1px;
     }
     .app-header > .header-divider,
-    .save-state,
     .header-open,
     .expand-button,
     .header-actions > .header-divider {
@@ -1607,9 +1590,6 @@ a:not([class*='mantine-']) {
     .left-toolbar .tool-button kbd {
         display: none;
     }
-    .editor-window-header .save-state {
-        display: none;
-    }
     .header-language {
         width: 96px;
     }
@@ -1623,9 +1603,6 @@ a:not([class*='mantine-']) {
     }
     .window-header-leading > h1 {
         font-size: 16px;
-    }
-    .editor-window-header .save-state {
-        display: none;
     }
     .editor-window-header .project-switch {
         max-width: 112px;
@@ -1659,7 +1636,6 @@ a:not([class*='mantine-']) {
 .active-layer-name {
     font-size: var(--mantine-font-size-sm);
 }
-.save-state,
 .toolbar-label,
 .canvas-hint,
 .canvas-coordinate {
@@ -1701,9 +1677,6 @@ a:not([class*='mantine-']) {
     font-size: var(--mantine-font-size-xs);
 }
 @media (max-width: 1250px) {
-    .editor-window-header .save-state {
-        display: none;
-    }
     .editor-window-header .project-switch {
         max-width: 140px;
     }

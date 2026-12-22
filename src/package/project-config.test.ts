@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exampleProject } from './__fixtures__/example-project';
 import { exportProjectConfig, importProjectConfig } from './project-config';
 import { curveSegments, moveCurveControl } from '../core/geometry';
+import { categoryOf, ownedBlocks } from '../core/model';
 
 describe('RMW source configurations', () => {
     it('round-trips a manually adjusted curved area through the editable configuration', async () => {
@@ -74,5 +77,17 @@ describe('RMW source configurations', () => {
             },
         } as unknown as Blob;
         await expect(importProjectConfig(oversized)).rejects.toThrow('exceeds 128 MiB');
+    });
+
+    it('loads the bundled 1-plot procedural example world with terrain, road, building, and text features', async () => {
+        const bytes = await readFile(resolve('public/examples/example-world.rmw'));
+        const project = await importProjectConfig(new Blob([bytes]));
+        expect(ownedBlocks(project.tiles)).toHaveLength(1);
+        expect(project.tiles).toHaveLength(9);
+        const categories = new Set(project.features.map(feature => categoryOf(feature.kind, feature.geometry)));
+        expect(categories.has('terrain')).toBe(true);
+        expect(categories.has('road')).toBe(true);
+        expect(categories.has('building')).toBe(true);
+        expect(categories.has('text')).toBe(true);
     });
 });

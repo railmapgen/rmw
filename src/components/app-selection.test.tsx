@@ -207,11 +207,20 @@ describe('configuration and RMP exports', () => {
         expect(io.listProjects).toHaveBeenCalledOnce();
     });
 
-    it('keeps the desktop tools sidebar limited to drawing tools', async () => {
+    it('keeps the desktop tools sidebar limited to drawing tools with distinct icons', async () => {
         const c = await setup();
         const sidebar = c.container.querySelector('.left-toolbar')!;
-        expect(sidebar.querySelectorAll('button')).toHaveLength(8);
+        const buttons = sidebar.querySelectorAll('button');
+        expect(buttons).toHaveLength(8);
         expect(sidebar.querySelector('.toolbar-bottom')).toBeNull();
+        const iconMarkups = Array.from(buttons, button => button.querySelector('svg')!.outerHTML);
+        expect(new Set(iconMarkups).size).toBe(8);
+    });
+
+    it('omits the save-state indicator from the top header bar', async () => {
+        const c = await setup();
+        expect(c.container.querySelector('header .save-state')).toBeNull();
+        expect(c.container.querySelector('.save-state')).toBeNull();
     });
 
     it('exports a configuration without generating tiles or advancing the published revision', async () => {

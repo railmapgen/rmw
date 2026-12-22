@@ -12,6 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { ActionIcon, Button, Menu, useMantineColorScheme } from '@mantine/core';
 import { RMWindow, RMPage, RMPageBody } from '@railmapgen/mantine-components';
 import WindowHeader from './window-header';
+import type { IconType } from 'react-icons';
 import {
     FiArrowUpRight,
     FiAlertCircle,
@@ -19,7 +20,6 @@ import {
     FiCheck,
     FiCheckCircle,
     FiChevronDown,
-    FiCircle,
     FiDownload,
     FiEdit3,
     FiFolder,
@@ -31,15 +31,14 @@ import {
     FiMap,
     FiMaximize,
     FiMinus,
-    FiMoreHorizontal,
     FiMousePointer,
-    FiMove,
     FiPlus,
     FiSettings,
     FiType,
     FiX,
 } from 'react-icons/fi';
 import { MdAutoAwesome, MdDownload, MdGridOn, MdRedo, MdUndo, MdUpload } from 'react-icons/md';
+import { TbBuildings, TbHandStop, TbMountain, TbRipple, TbRoad, TbTrack } from 'react-icons/tb';
 import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
 import {
     clampSidebarSplit,
@@ -77,14 +76,14 @@ const MemoPropertiesPanel = memo(PropertiesPanel);
 const MemoAppDialogs = memo(AppDialogs);
 const MemoExportImageModal = memo(ExportImageModal);
 
-const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
+const tools: { id: Tool; icon: IconType; key: string }[] = [
     { id: 'select', icon: FiMousePointer, key: 'F' },
-    { id: 'pan', icon: FiMove, key: 'G' },
-    { id: 'road', icon: FiEdit3, key: '1' },
-    { id: 'rail', icon: FiGrid, key: '2' },
-    { id: 'river', icon: FiMoreHorizontal, key: '3' },
-    { id: 'terrain', icon: FiMap, key: '4' },
-    { id: 'building', icon: FiGrid, key: '5' },
+    { id: 'pan', icon: TbHandStop, key: 'G' },
+    { id: 'road', icon: TbRoad, key: '1' },
+    { id: 'rail', icon: TbTrack, key: '2' },
+    { id: 'river', icon: TbRipple, key: '3' },
+    { id: 'terrain', icon: TbMountain, key: '4' },
+    { id: 'building', icon: TbBuildings, key: '5' },
     { id: 'text', icon: FiType, key: '6' },
 ];
 type Preview = { name: string; tiles: { tile: { x: number; y: number }; svg: string }[] };
@@ -191,6 +190,13 @@ export default function App() {
             options?.duration ?? (status === 'error' ? 9000 : 5000)
         );
     }, []);
+    useEffect(() => {
+        if (editor.status !== 'error') return;
+        notify(editor.saveError ? `${t('saveError')}: ${editor.saveError}` : t('saveError'), {
+            title: t('error'),
+            status: 'error',
+        });
+    }, [editor.status, editor.saveError, notify, t]);
     const availableSidebarHeight = useCallback(() => {
         const sidebarHeight = rightSidebar.current?.getBoundingClientRect().height ?? 0;
         const splitterHeight = sidebarSplitter.current?.getBoundingClientRect().height ?? 0;
@@ -473,7 +479,7 @@ export default function App() {
     async function loadExample() {
         setBusy(true);
         try {
-            const response = await fetch(`${import.meta.env.BASE_URL}examples/two-tiles.rmw`);
+            const response = await fetch(`${import.meta.env.BASE_URL}examples/example-world.rmw`);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             await openFile(await response.blob());
             setDialog(null);
@@ -556,7 +562,7 @@ export default function App() {
             window.removeEventListener('drop', drop);
         };
     });
-    const iconButton = (label: string, Icon: typeof FiMap, action: () => void, disabled = false) => (
+    const iconButton = (label: string, Icon: IconType, action: () => void, disabled = false) => (
         <ActionIcon
             className="icon-button"
             variant="subtle"
@@ -585,7 +591,7 @@ export default function App() {
                     aria-label={t(id)}
                     title={`${t(id)} (${key})`}
                 >
-                    <Icon size={20} />
+                    <Icon size={20} aria-hidden="true" />
                     <span>{t(id)}</span>
                     <kbd>{key}</kbd>
                 </Button>
@@ -708,31 +714,22 @@ export default function App() {
     const stableLoadExample = useCallback(() => loadExampleRef.current(), []);
     const headerLeading = useMemo(
         () => (
-            <>
-                <Button
-                    variant="subtle"
-                    color="gray"
-                    size="sm"
-                    className="project-switch"
-                    leftSection={<FiMap size={16} aria-hidden="true" />}
-                    rightSection={<FiChevronDown size={14} aria-hidden="true" />}
-                    aria-haspopup="dialog"
-                    aria-expanded={dialog === 'projects'}
-                    disabled={draft || busy || !editor.ready}
-                    onClick={() => void library()}
-                >
-                    <span>{project.name}</span>
-                </Button>
-                <div
-                    className={`save-state ${editor.status}`}
-                    title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
-                >
-                    {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
-                    <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
-                </div>
-            </>
+            <Button
+                variant="subtle"
+                color="gray"
+                size="sm"
+                className="project-switch"
+                leftSection={<FiMap size={16} aria-hidden="true" />}
+                rightSection={<FiChevronDown size={14} aria-hidden="true" />}
+                aria-haspopup="dialog"
+                aria-expanded={dialog === 'projects'}
+                disabled={draft || busy || !editor.ready}
+                onClick={() => void library()}
+            >
+                <span>{project.name}</span>
+            </Button>
         ),
-        [dialog, draft, busy, editor.ready, editor.status, editor.saveError, project.name, t]
+        [dialog, draft, busy, editor.ready, project.name]
     );
     return (
         <RMWindow
