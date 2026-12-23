@@ -9,9 +9,10 @@ import {
     type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActionIcon, Button, Menu, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, Button, Menu, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
 import { RMWindow, RMPage, RMPageBody } from '@railmapgen/mantine-components';
 import WindowHeader from './window-header';
+import type { IconType } from 'react-icons';
 import {
     FiArrowUpRight,
     FiAlertCircle,
@@ -19,27 +20,23 @@ import {
     FiCheck,
     FiCheckCircle,
     FiChevronDown,
-    FiCircle,
     FiDownload,
     FiEdit3,
-    FiFolder,
     FiGrid,
-    FiHelpCircle,
     FiImage,
     FiInfo,
     FiLayers,
     FiMap,
     FiMaximize,
     FiMinus,
-    FiMoreHorizontal,
     FiMousePointer,
-    FiMove,
     FiPlus,
     FiSettings,
     FiType,
     FiX,
 } from 'react-icons/fi';
 import { MdAutoAwesome, MdDownload, MdGridOn, MdRedo, MdUndo, MdUpload } from 'react-icons/md';
+import { TbBuildings, TbHandStop, TbMountain, TbRipple, TbRoad, TbTrack } from 'react-icons/tb';
 import { CATEGORIES, categoryOf, uid, type CategoryId, type Tool } from '../core/model';
 import {
     clampSidebarSplit,
@@ -77,14 +74,14 @@ const MemoPropertiesPanel = memo(PropertiesPanel);
 const MemoAppDialogs = memo(AppDialogs);
 const MemoExportImageModal = memo(ExportImageModal);
 
-const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
+const tools: { id: Tool; icon: IconType; key: string }[] = [
     { id: 'select', icon: FiMousePointer, key: 'F' },
-    { id: 'pan', icon: FiMove, key: 'G' },
-    { id: 'road', icon: FiEdit3, key: '1' },
-    { id: 'rail', icon: FiGrid, key: '2' },
-    { id: 'river', icon: FiMoreHorizontal, key: '3' },
-    { id: 'terrain', icon: FiMap, key: '4' },
-    { id: 'building', icon: FiGrid, key: '5' },
+    { id: 'pan', icon: TbHandStop, key: 'G' },
+    { id: 'road', icon: TbRoad, key: '1' },
+    { id: 'rail', icon: TbTrack, key: '2' },
+    { id: 'river', icon: TbRipple, key: '3' },
+    { id: 'terrain', icon: TbMountain, key: '4' },
+    { id: 'building', icon: TbBuildings, key: '5' },
     { id: 'text', icon: FiType, key: '6' },
 ];
 type Preview = { name: string; tiles: { tile: { x: number; y: number }; svg: string }[] };
@@ -97,8 +94,14 @@ interface ToastNotice {
     status: ToastStatus;
 }
 
+const MOBILE_SHEET_ANIM_MS = 360;
+const MOBILE_SHEET_MIN_HEIGHT = 180;
+const MOBILE_SHEET_TOP_GAP = 56;
+const MOBILE_SHEET_STEP = 32;
+type MobileTab = 'tools' | 'layers' | 'details';
 export default function App() {
     const { setColorScheme } = useMantineColorScheme();
+    const theme = useComputedColorScheme('light');
     const editor = useEditor(),
         { project, commit, transient } = editor;
     const editorViewRef = useRef(editor.view);
@@ -160,8 +163,11 @@ export default function App() {
     const [transferFallback, setTransferFallback] = useState<{ blob: Blob; name: string } | null>(null);
     const activeTransfer = useRef<ReturnType<typeof prepareRmpTransfer> | undefined>(undefined);
     useEffect(() => () => activeTransfer.current?.cancel(), []);
-    const [mobileTab, setMobileTab] = useState<'tools' | 'layers' | 'details' | null>(null),
-        [theme, setTheme] = useState<'light' | 'dark'>('light'),
+    const [mobileTab, setMobileTab] = useState<MobileTab | null>(null),
+        [renderedMobileTab, setRenderedMobileTab] = useState<MobileTab | null>(null),
+        [mobileSheetClosing, setMobileSheetClosing] = useState(false),
+        [mobileSheetHeight, setMobileSheetHeight] = useState<number | null>(null),
+        [resizingMobileSheet, setResizingMobileSheet] = useState(false),
         [rmpExportOpen, setRmpExportOpen] = useState(false),
         [exportImageOpen, setExportImageOpen] = useState(false),
         [sidebarSplit, setSidebarSplit] = useState(DEFAULT_SIDEBAR_SPLIT),
@@ -171,6 +177,9 @@ export default function App() {
         rightSidebar = useRef<HTMLElement>(null),
         layersSection = useRef<HTMLElement>(null),
         sidebarSplitter = useRef<HTMLDivElement>(null),
+        mobileSheetRef = useRef<HTMLDivElement>(null),
+        mobileNavRef = useRef<HTMLElement>(null),
+        mobileSheetDrag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null),
         sidebarSplitValue = useRef(DEFAULT_SIDEBAR_SPLIT),
         sidebarSplitTouched = useRef(false),
         sidebarDrag = useRef<{
@@ -191,6 +200,13 @@ export default function App() {
             options?.duration ?? (status === 'error' ? 9000 : 5000)
         );
     }, []);
+    useEffect(() => {
+        if (editor.status !== 'error') return;
+        notify(editor.saveError ? `${t('saveError')}: ${editor.saveError}` : t('saveError'), {
+            title: t('error'),
+            status: 'error',
+        });
+    }, [editor.status, editor.saveError, notify, t]);
     const availableSidebarHeight = useCallback(() => {
         const sidebarHeight = rightSidebar.current?.getBoundingClientRect().height ?? 0;
         const splitterHeight = sidebarSplitter.current?.getBoundingClientRect().height ?? 0;
@@ -270,13 +286,71 @@ export default function App() {
             window.removeEventListener('pointercancel', finish);
         };
     }, [resizingSidebar, updateSidebarSplit]);
+    const clampMobileSheetHeight = useCallback((height: number) => {
+        const parentHeight = mobileSheetRef.current?.offsetParent?.clientHeight ?? window.innerHeight;
+        const navHeight = mobileNavRef.current?.getBoundingClientRect().height ?? 56;
+        const maxHeight = Math.max(
+            MOBILE_SHEET_MIN_HEIGHT,
+            Math.round(parentHeight - navHeight - MOBILE_SHEET_TOP_GAP)
+        );
+        return Math.round(Math.max(MOBILE_SHEET_MIN_HEIGHT, Math.min(maxHeight, height)));
+    }, []);
+    useEffect(() => {
+        if (mobileTab) {
+            setRenderedMobileTab(mobileTab);
+            setMobileSheetClosing(false);
+            return;
+        }
+        if (!renderedMobileTab) return;
+        setMobileSheetClosing(true);
+        const timer = window.setTimeout(() => {
+            setRenderedMobileTab(null);
+            setMobileSheetClosing(false);
+            mobileSheetDrag.current = null;
+            setResizingMobileSheet(false);
+        }, MOBILE_SHEET_ANIM_MS);
+        return () => window.clearTimeout(timer);
+    }, [mobileTab, renderedMobileTab]);
+    useEffect(() => {
+        if (!resizingMobileSheet) return;
+        const move = (e: PointerEvent) => {
+            const current = mobileSheetDrag.current;
+            if (!current || e.pointerId !== current.pointerId) return;
+            setMobileSheetHeight(clampMobileSheetHeight(current.startHeight + (current.startY - e.clientY)));
+        };
+        const finish = (e: PointerEvent) => {
+            const current = mobileSheetDrag.current;
+            if (!current || e.pointerId !== current.pointerId) return;
+            if (e.type === 'pointerup') {
+                setMobileSheetHeight(clampMobileSheetHeight(current.startHeight + (current.startY - e.clientY)));
+            }
+            mobileSheetDrag.current = null;
+            setResizingMobileSheet(false);
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', finish);
+        window.addEventListener('pointercancel', finish);
+        return () => {
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', finish);
+            window.removeEventListener('pointercancel', finish);
+        };
+    }, [resizingMobileSheet, clampMobileSheetHeight]);
+    const handleMobileSheetKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+        const currentHeight = mobileSheetRef.current?.getBoundingClientRect().height ?? 320;
+        const step = e.shiftKey ? MOBILE_SHEET_STEP * 2 : MOBILE_SHEET_STEP;
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setMobileSheetHeight(clampMobileSheetHeight(currentHeight + step));
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setMobileSheetHeight(clampMobileSheetHeight(currentHeight - step));
+        }
+    };
     useEffect(() => {
         let active = true;
         void db.getSetting<string>('language').then(l => {
             if (active && l) void i18n.changeLanguage(resolveLanguage(l));
-        });
-        void db.getSetting<'light' | 'dark'>('theme').then(v => {
-            if (active && v) setTheme(v);
         });
         void db.getSetting<number>(SIDEBAR_SPLIT_KEY).then(v => {
             if (active && !sidebarSplitTouched.current && typeof v === 'number' && Number.isFinite(v)) {
@@ -300,9 +374,12 @@ export default function App() {
         document.documentElement.lang = resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
     }, [i18n.resolvedLanguage, i18n.language]);
     useEffect(() => {
+        const mode = rmgRuntime.getColourMode();
+        setColorScheme(mode === 'system' ? 'auto' : mode);
+    }, [setColorScheme]);
+    useEffect(() => {
         document.documentElement.dataset.theme = theme;
-        setColorScheme(theme);
-    }, [theme, setColorScheme]);
+    }, [theme]);
     useEffect(() => {
         setSelectedId(null);
         setSelectedIds([]);
@@ -473,7 +550,7 @@ export default function App() {
     async function loadExample() {
         setBusy(true);
         try {
-            const response = await fetch(`${import.meta.env.BASE_URL}examples/two-tiles.rmw`);
+            const response = await fetch(`${import.meta.env.BASE_URL}examples/example-world.rmw`);
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             await openFile(await response.blob());
             setDialog(null);
@@ -556,7 +633,7 @@ export default function App() {
             window.removeEventListener('drop', drop);
         };
     });
-    const iconButton = (label: string, Icon: typeof FiMap, action: () => void, disabled = false) => (
+    const iconButton = (label: string, Icon: IconType, action: () => void, disabled = false) => (
         <ActionIcon
             className="icon-button"
             variant="subtle"
@@ -585,7 +662,7 @@ export default function App() {
                     aria-label={t(id)}
                     title={`${t(id)} (${key})`}
                 >
-                    <Icon size={20} />
+                    <Icon size={20} aria-hidden="true" />
                     <span>{t(id)}</span>
                     <kbd>{key}</kbd>
                 </Button>
@@ -708,31 +785,22 @@ export default function App() {
     const stableLoadExample = useCallback(() => loadExampleRef.current(), []);
     const headerLeading = useMemo(
         () => (
-            <>
-                <Button
-                    variant="subtle"
-                    color="gray"
-                    size="sm"
-                    className="project-switch"
-                    leftSection={<FiMap size={16} aria-hidden="true" />}
-                    rightSection={<FiChevronDown size={14} aria-hidden="true" />}
-                    aria-haspopup="dialog"
-                    aria-expanded={dialog === 'projects'}
-                    disabled={draft || busy || !editor.ready}
-                    onClick={() => void library()}
-                >
-                    <span>{project.name}</span>
-                </Button>
-                <div
-                    className={`save-state ${editor.status}`}
-                    title={editor.saveError || t(editor.status === 'error' ? 'saveError' : editor.status)}
-                >
-                    {editor.status === 'saved' ? <FiCheck size={14} /> : <FiCircle size={9} />}
-                    <span>{t(editor.status === 'error' ? 'saveError' : editor.status)}</span>
-                </div>
-            </>
+            <Button
+                variant="subtle"
+                color="gray"
+                size="sm"
+                className="project-switch"
+                leftSection={<FiMap size={16} aria-hidden="true" />}
+                rightSection={<FiChevronDown size={14} aria-hidden="true" />}
+                aria-haspopup="dialog"
+                aria-expanded={dialog === 'projects'}
+                disabled={draft || busy || !editor.ready}
+                onClick={() => void library()}
+            >
+                <span>{project.name}</span>
+            </Button>
         ),
-        [dialog, draft, busy, editor.ready, editor.status, editor.saveError, project.name, t]
+        [dialog, draft, busy, editor.ready, project.name]
     );
     return (
         <RMWindow
@@ -927,6 +995,9 @@ export default function App() {
                                     onNode={setNodeIndex}
                                     onDraft={onDraftChange}
                                     onContinue={handleContinue}
+                                    onOpenGenerator={() => {
+                                        if (!busy) setDialog('generate');
+                                    }}
                                     onMessage={notify}
                                     onCommit={commit}
                                     onView={editor.setView}
@@ -1041,43 +1112,99 @@ export default function App() {
                         </section>
                     </aside>
                 </RMPageBody>
-                <nav className="mobile-nav">
+                <nav ref={mobileNavRef} className="mobile-nav">
                     <Button
                         variant="subtle"
                         size="sm"
                         className={mobileTab === 'tools' ? 'active' : ''}
+                        aria-label={t('compact')}
+                        title={t('compact')}
                         onClick={() => setMobileTab(mobileTab === 'tools' ? null : 'tools')}
                     >
-                        <FiEdit3 />
-                        {t('compact')}
+                        <FiEdit3 aria-hidden="true" />
                     </Button>
-                    <Button variant="subtle" size="sm" onClick={() => setDialog('land')}>
-                        <FiGrid />
-                        {t('expand')}
+                    <Button
+                        variant="subtle"
+                        size="sm"
+                        aria-label={t('expand')}
+                        title={t('expand')}
+                        onClick={() => setDialog('land')}
+                    >
+                        <FiGrid aria-hidden="true" />
                     </Button>
                     <Button
                         variant="subtle"
                         size="sm"
                         className={mobileTab === 'layers' ? 'active' : ''}
+                        aria-label={t('layers')}
+                        title={t('layers')}
                         onClick={() => setMobileTab(mobileTab === 'layers' ? null : 'layers')}
                     >
-                        <FiLayers />
-                        {t('layers')}
+                        <FiLayers aria-hidden="true" />
                     </Button>
                     <Button
                         variant="subtle"
                         size="sm"
                         className={mobileTab === 'details' ? 'active' : ''}
+                        aria-label={t('details')}
+                        title={t('details')}
                         onClick={() => setMobileTab(mobileTab === 'details' ? null : 'details')}
                     >
-                        <FiSettings />
-                        {t('details')}
+                        <FiSettings aria-hidden="true" />
                     </Button>
                 </nav>
-                {mobileTab && (
-                    <div className="mobile-sheet" data-panel={mobileTab}>
+                {renderedMobileTab && (
+                    <div
+                        ref={mobileSheetRef}
+                        className="mobile-sheet"
+                        data-panel={renderedMobileTab}
+                        data-state={mobileSheetClosing ? 'closing' : 'open'}
+                        data-resizing={resizingMobileSheet || undefined}
+                        onAnimationEnd={e => {
+                            if (e.target !== e.currentTarget || !mobileSheetClosing) return;
+                            setRenderedMobileTab(null);
+                            setMobileSheetClosing(false);
+                            mobileSheetDrag.current = null;
+                            setResizingMobileSheet(false);
+                        }}
+                        style={
+                            mobileSheetHeight != null
+                                ? {
+                                      height: mobileSheetHeight,
+                                      maxHeight: 'calc(100% - var(--mobile-nav-height) - 16px)',
+                                  }
+                                : undefined
+                        }
+                    >
+                        <div
+                            className="sheet-drag-handle"
+                            role="separator"
+                            aria-orientation="horizontal"
+                            aria-label={t('resizeSheet')}
+                            tabIndex={0}
+                            onPointerDown={e => {
+                                if (e.button !== 0 || !mobileSheetRef.current) return;
+                                e.preventDefault();
+                                e.currentTarget.setPointerCapture?.(e.pointerId);
+                                mobileSheetDrag.current = {
+                                    pointerId: e.pointerId,
+                                    startY: e.clientY,
+                                    startHeight: mobileSheetRef.current.getBoundingClientRect().height,
+                                };
+                                setResizingMobileSheet(true);
+                            }}
+                            onLostPointerCapture={() => {
+                                if (!mobileSheetDrag.current) return;
+                                mobileSheetDrag.current = null;
+                                setResizingMobileSheet(false);
+                            }}
+                            onKeyDown={handleMobileSheetKeyDown}
+                            onDoubleClick={() => setMobileSheetHeight(null)}
+                        >
+                            <span className="sheet-drag-pill" aria-hidden="true" />
+                        </div>
                         <div className="sheet-header">
-                            <strong>{t(mobileTab === 'tools' ? 'compact' : mobileTab)}</strong>
+                            <strong>{t(renderedMobileTab === 'tools' ? 'compact' : renderedMobileTab)}</strong>
                             <Button
                                 variant="subtle"
                                 size="sm"
@@ -1088,42 +1215,9 @@ export default function App() {
                                 <FiX />
                             </Button>
                         </div>
-                        {mobileTab === 'tools' ? (
-                            <div className="mobile-tools">
-                                {toolList}
-                                <Button
-                                    variant="default"
-                                    size="sm"
-                                    className="quiet-button"
-                                    disabled={!!preview || draft || busy}
-                                    onClick={() => {
-                                        setMobileTab(null);
-                                        setDialog('generate');
-                                    }}
-                                >
-                                    <MdAutoAwesome />
-                                    {t('worldGen.title')}
-                                </Button>
-                                <Button
-                                    variant="default"
-                                    size="sm"
-                                    className="quiet-button"
-                                    onClick={() => void library()}
-                                >
-                                    <FiFolder />
-                                    {t('projects')}
-                                </Button>
-                                <Button
-                                    variant="default"
-                                    size="sm"
-                                    className="quiet-button"
-                                    onClick={() => setDialog('help')}
-                                >
-                                    <FiHelpCircle />
-                                    {t('help')}
-                                </Button>
-                            </div>
-                        ) : mobileTab === 'layers' ? (
+                        {renderedMobileTab === 'tools' ? (
+                            <div className="mobile-tools">{toolList}</div>
+                        ) : renderedMobileTab === 'layers' ? (
                             layerPanel
                         ) : (
                             properties

@@ -21,6 +21,7 @@ const io = vi.hoisted(() => ({
     save: vi.fn(),
     open: vi.fn(),
     listProjects: vi.fn(),
+    deleteProject: vi.fn(),
     settings: new Map<string, unknown>(),
     exporter: undefined as (() => Promise<Blob>) | undefined,
 }));
@@ -60,6 +61,7 @@ vi.mock('../use-editor', () => ({
             io.settings.set(key, structuredClone(value));
         },
         listProjects: io.listProjects,
+        deleteProject: io.deleteProject,
     },
     useEditor: () => ({
         project: state.project!,
@@ -81,6 +83,7 @@ vi.mock('../use-editor', () => ({
 vi.mock('@railmapgen/rmg-runtime', () => ({
     default: {
         onLanguageChange: vi.fn(),
+        getColourMode: () => 'system',
         getEnv: () => 'DEV',
         getAppVersion: () => 'test',
     },
@@ -177,6 +180,7 @@ beforeEach(() => {
     io.save.mockReset().mockResolvedValue(undefined);
     io.open.mockReset().mockResolvedValue(undefined);
     io.listProjects.mockReset().mockResolvedValue([]);
+    io.deleteProject.mockReset().mockResolvedValue(undefined);
 });
 
 describe('configuration and RMP exports', () => {
@@ -207,11 +211,51 @@ describe('configuration and RMP exports', () => {
         expect(io.listProjects).toHaveBeenCalledOnce();
     });
 
-    it('keeps the desktop tools sidebar limited to drawing tools', async () => {
+    it('keeps the desktop tools sidebar limited to drawing tools with distinct icons', async () => {
         const c = await setup();
         const sidebar = c.container.querySelector('.left-toolbar')!;
-        expect(sidebar.querySelectorAll('button')).toHaveLength(8);
+        const buttons = sidebar.querySelectorAll('button');
+        expect(buttons).toHaveLength(8);
         expect(sidebar.querySelector('.toolbar-bottom')).toBeNull();
+        const iconMarkups = Array.from(buttons, button => button.querySelector('svg')!.outerHTML);
+        expect(new Set(iconMarkups).size).toBe(8);
+    });
+
+    it('omits the save-state indicator from the top header bar', async () => {
+        const c = await setup();
+        expect(c.container.querySelector('header .save-state')).toBeNull();
+        expect(c.container.querySelector('.save-state')).toBeNull();
+    });
+
+    it('confirms project deletion with ConfirmModal instead of window.confirm', async () => {
+        const confirmSpy = vi.spyOn(window, 'confirm');
+        io.listProjects.mockResolvedValue([
+            {
+                projectId: 'other-project',
+                name: 'Other World',
+                blockCount: 1,
+                featureCount: 2,
+                updatedAt: Date.now(),
+            },
+        ]);
+        const c = await setup();
+        fireEvent.click(c.getByRole('button', { name: state.project!.name }));
+        expect(await c.findByText('Other World')).toBeVisible();
+
+        fireEvent.click(c.getByRole('button', { name: 'delete' }));
+        expect(confirmSpy).not.toHaveBeenCalled();
+        const confirmDialog = await c.findByRole('dialog', { name: 'delete' });
+        expect(within(confirmDialog).getByText('projectDelete')).toBeVisible();
+
+        fireEvent.click(within(confirmDialog).getByRole('button', { name: 'cancel' }));
+        await waitFor(() => expect(c.queryByRole('dialog', { name: 'delete' })).toBeNull());
+        expect(io.deleteProject).not.toHaveBeenCalled();
+
+        fireEvent.click(c.getByRole('button', { name: 'delete' }));
+        const reopened = await c.findByRole('dialog', { name: 'delete' });
+        fireEvent.click(within(reopened).getByRole('button', { name: 'delete' }));
+        await waitFor(() => expect(io.deleteProject).toHaveBeenCalledWith('other-project'));
+        confirmSpy.mockRestore();
     });
 
     it('exports a configuration without generating tiles or advancing the published revision', async () => {

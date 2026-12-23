@@ -4,8 +4,8 @@
   "warnings": [
     "This package has no editable RMW source; it opens as a read-only preview."
   ],
-  "tileCount": 2,
+  "tileCount": 9,
   "bundleCount": 1,
   "editable": false,
-  "name": "双瓦片示例 · Two-tile world"
+  "name": "示例世界 · Example World"
 }

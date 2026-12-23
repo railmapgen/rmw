@@ -2472,4 +2472,18 @@ describe('touchpad and touchscreen gestures', () => {
         fireEvent.pointerUp(c.host, { pointerId: 2, clientX: 410, clientY: 300, button: 0, pointerType: 'touch' });
         expect(c.onCommit).toHaveBeenCalledTimes(1);
     });
+
+    it('renders world generator hint and button on an empty canvas and handles click without drawing', () => {
+        const onOpenGenerator = vi.fn();
+        const c = setup({ onOpenGenerator });
+
+        expect(c.getByText('emptyGenHint')).toBeInTheDocument();
+        const button = c.getByRole('button', { name: 'worldGen.openPanel' });
+        fireEvent.pointerDown(button, { pointerId: 1, clientX: 400, clientY: 300, button: 0 });
+        fireEvent.click(button);
+
+        expect(onOpenGenerator).toHaveBeenCalledTimes(1);
+        expect(c.onDraft).not.toHaveBeenCalledWith(true);
+        expect(c.onCommit).not.toHaveBeenCalled();
+    });
 });

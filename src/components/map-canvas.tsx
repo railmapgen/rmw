@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MdAutoAwesome } from 'react-icons/md';
 import {
     FeatureIndex,
     combinePolygons,
@@ -94,6 +95,7 @@ interface Props {
     onNode: (index: number | null) => void;
     onDraft: (active: boolean) => void;
     onContinue?: (kind: FeatureKind) => void;
+    onOpenGenerator?: () => void;
     onMessage: (text: string) => void;
     onCommit: (change: (draft: Project) => void) => void;
     onView: (view: View) => void;
@@ -1501,26 +1503,6 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         );
     };
     let nodeCounter = 0;
-    const hint =
-        tool === 'select'
-            ? multiSelection
-                ? 'multiSelectHint'
-                : selectionMode === 'box'
-                  ? 'boxSelectHint'
-                  : selectionMode === 'lasso'
-                    ? 'lassoSelectHint'
-                    : 'selectHint'
-            : tool === 'pan'
-              ? 'panHint'
-              : tool === 'text'
-                ? 'labelHint'
-                : tool === 'building' && props.buildingMode === 'brush' && !draft?.points
-                  ? 'buildingBrushHint'
-                  : tool === 'terrain' || tool === 'building'
-                    ? 'polygonHint'
-                    : mode === 'freeform'
-                      ? 'freeHint'
-                      : 'drawHint';
     return (
         <div
             ref={host}
@@ -1783,6 +1765,20 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     <span className="welcome-eyebrow">RAIL MAP WORLD</span>
                     <h2>{t('emptyTitle')}</h2>
                     <p>{t('emptyHint')}</p>
+                    {props.onOpenGenerator && (
+                        <div className="canvas-welcome-gen">
+                            <p className="canvas-welcome-gen-hint">{t('emptyGenHint')}</p>
+                            <button
+                                type="button"
+                                className="canvas-welcome-action"
+                                data-map-control
+                                onClick={props.onOpenGenerator}
+                            >
+                                <MdAutoAwesome size={15} aria-hidden="true" />
+                                <span>{t('worldGen.openPanel')}</span>
+                            </button>
+                        </div>
+                    )}
                 </div>
             )}
             <div className="canvas-coordinate">
@@ -1802,10 +1798,6 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     <span>{scaleDistance}</span>
                 </div>
                 <div className="scale-bar" />
-            </div>
-            <div className="canvas-hint">
-                <span className="hint-dot" />
-                {t(hint)}
             </div>
         </div>
     );
