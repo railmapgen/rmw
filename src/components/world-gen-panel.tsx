@@ -31,6 +31,7 @@ import {
 import { detectBlankBlocks } from '../core/world-gen/client-utils';
 import { loadNamePool } from '../core/world-gen/names';
 import { randomSeedString } from '../core/world-gen/prng';
+import type { ToastOptions } from './app-dialogs';
 import { db } from '../use-editor';
 import { generateBlocksFeaturesInWorker, isAbortError } from '../world-gen-client';
 
@@ -39,7 +40,7 @@ interface Props {
     onCommit: (change: (draft: Project) => void) => void;
     onClose: () => void;
     onOpenExpand?: () => void;
-    onNotify?: (message: string) => void;
+    onNotify?: (message: string, options?: ToastOptions) => void;
 }
 
 const settingsKey = (projectId: string) => `worldGen.${projectId}`;
@@ -200,7 +201,11 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand, onNoti
             })
             .catch(error => {
                 console.error('Unable to load world-gen name pool', error);
-                if (active) notifyRef.current?.(tRef.current('worldGen.namePoolError'));
+                if (active)
+                    notifyRef.current?.(tRef.current('worldGen.namePoolError'), {
+                        title: tRef.current('error'),
+                        status: 'error',
+                    });
             });
         return () => {
             active = false;

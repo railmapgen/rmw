@@ -687,29 +687,99 @@ a:not([class*='mantine-']) {
 .mobile-sheet {
     display: none;
 }
+@keyframes toast-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, 10px);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+    }
+}
 .toast {
     position: fixed;
-    bottom: 16px;
+    bottom: 18px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 3000;
     display: flex;
-    gap: 11px;
-    align-items: center;
-    padding: 12px 15px;
-    border-radius: 9px;
-    background: #263f33;
+    gap: 10px;
+    align-items: flex-start;
+    padding: 12px 14px;
+    border-radius: 6px;
+    background: #3182ce;
     color: #fff;
-    box-shadow: 0 5px 25px #13271e25;
-    font-size: 12px;
-    max-width: min(90%, 700px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+    font-size: 13px;
+    line-height: 1.4;
+    min-width: 240px;
+    max-width: min(92vw, 480px);
     overflow-wrap: anywhere;
+    animation: toast-in 0.18s ease-out;
 }
-.toast button {
-    margin-left: 4px;
-    color: #b1cab9;
+.toast-info {
+    background: #3182ce;
+}
+.toast-success {
+    background: #2f855a;
+}
+.toast-warning {
+    background: #dd6b20;
+}
+.toast-error {
+    background: #e53e3e;
+}
+:root[data-theme='dark'] .toast-info {
+    background: #2b6cb0;
+}
+:root[data-theme='dark'] .toast-success {
+    background: #276749;
+}
+:root[data-theme='dark'] .toast-warning {
+    background: #c05621;
+}
+:root[data-theme='dark'] .toast-error {
+    background: #c53030;
+}
+.toast-icon {
     display: flex;
     align-items: center;
+    margin-top: 1px;
+    flex-shrink: 0;
+}
+.toast-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.toast-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+}
+.toast-message {
+    font-size: 13px;
+    line-height: 1.4;
+}
+.toast-close {
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.88);
+    padding: 2px;
+    border-radius: 4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background-color 0.12s ease;
+}
+.toast-close:hover {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
 }
 .toast svg {
     flex-shrink: 0;

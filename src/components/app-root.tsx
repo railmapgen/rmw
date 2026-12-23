@@ -12,7 +12,10 @@ import { RMWindow, RMPage, RMPageBody } from '@railmapgen/mantine-components';
 import WindowHeader from './window-header';
 import {
     FiArrowUpRight,
+    FiAlertCircle,
+    FiAlertTriangle,
     FiCheck,
+    FiCheckCircle,
     FiChevronDown,
     FiCircle,
     FiDownload,
@@ -21,6 +24,7 @@ import {
     FiGrid,
     FiHelpCircle,
     FiImage,
+    FiInfo,
     FiLayers,
     FiMap,
     FiMaximize,
@@ -56,7 +60,7 @@ import { prepareRmpTransfer } from '../bridge/map-transfer';
 import { useRmwMapExporter } from '../bridge/use-map-exporter';
 import { MapCanvas, type CanvasActions } from './map-canvas';
 import { AppContextToolbar } from './app-context-toolbar';
-import { AppDialogs, type AppDialog } from './app-dialogs';
+import { AppDialogs, type AppDialog, type ToastOptions, type ToastStatus } from './app-dialogs';
 import ExportImageModal from './export-image-modal';
 import LayerPanel from './layer-panel';
 import PropertiesPanel from './properties-panel';
@@ -77,6 +81,12 @@ const tools: { id: Tool; icon: typeof FiMap; key: string }[] = [
 type Preview = { name: string; tiles: { tile: { x: number; y: number }; svg: string }[] };
 const drawingStyleKey = (tool: CategoryId) => `drawingStyle.${tool}`;
 const SIDEBAR_SPLIT_KEY = 'sidebarSplit';
+
+interface ToastNotice {
+    message: string;
+    title?: string;
+    status: ToastStatus;
+}
 
 export default function App() {
     const { setColorScheme } = useMantineColorScheme();
@@ -132,7 +142,7 @@ export default function App() {
     }, []);
     const [dialog, setDialog] = useState<AppDialog>(null),
         [projectList, setProjectList] = useState<Awaited<ReturnType<typeof db.listProjects>>>([]);
-    const [notice, setNotice] = useState(''),
+    const [notice, setNotice] = useState<ToastNotice | null>(null),
         [busy, setBusy] = useState(false),
         [preview, setPreview] = useState<Preview | null>(null);
     const [transferPending, setTransferPending] = useState(false);
@@ -161,10 +171,14 @@ export default function App() {
         publishing = useRef(false),
         noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined),
         importSequence = useRef(0);
-    const notify = useCallback((message: string) => {
-        setNotice(message);
+    const notify = useCallback((message: string, options?: ToastOptions) => {
+        const status: ToastStatus = options?.status ?? 'info';
+        setNotice({ message, title: options?.title, status });
         clearTimeout(noticeTimer.current);
-        noticeTimer.current = setTimeout(() => setNotice(''), 6000);
+        noticeTimer.current = setTimeout(
+            () => setNotice(null),
+            options?.duration ?? (status === 'error' ? 9000 : 5000)
+        );
     }, []);
     const availableSidebarHeight = useCallback(() => {
         const sidebarHeight = rightSidebar.current?.getBoundingClientRect().height ?? 0;
@@ -367,9 +381,9 @@ export default function App() {
         if (busy || preview || draft || !editor.ready) return;
         try {
             download(exportProjectConfig(project), `${projectExportName(project.name)}.rmw`);
-            notify(t('configExportDone'));
+            notify(t('configExportDone'), { status: 'success' });
         } catch (error) {
-            notify(String(error));
+            notify(String(error), { title: t('error'), status: 'error' });
         }
     }
     async function exportMap(action: 'download' | 'send') {
@@ -390,11 +404,11 @@ export default function App() {
             const blob = (generated = await buildCurrentMapPackage());
             if (transfer) await transfer.send(blob);
             else download(blob, `${name}.rmpmap`);
-            notify(t(transfer ? 'rmpTransferDone' : 'exportDone'));
+            notify(t(transfer ? 'rmpTransferDone' : 'exportDone'), { status: 'success' });
         } catch (e) {
             transfer?.cancel();
             if (transfer && generated) setTransferFallback({ blob: generated, name: `${name}.rmpmap` });
-            notify(String(e));
+            notify(String(e), { title: t('error'), status: 'error' });
         } finally {
             activeTransfer.current = undefined;
             setTransferPending(false);
@@ -427,7 +441,8 @@ export default function App() {
                 notify(t('readOnly'));
             }
         } catch (e) {
-            if (sequence === importSequence.current) notify(`${t('importError')}: ${String(e)}`);
+            if (sequence === importSequence.current)
+                notify(`${t('importError')}: ${String(e)}`, { title: t('importError'), status: 'error' });
         } finally {
             if (sequence === importSequence.current) setBusy(false);
         }
@@ -1026,12 +1041,34 @@ export default function App() {
                     </div>
                 )}
                 {notice && (
-                    <div className="toast" role="status">
-                        <FiCircle size={12} />
-                        <span>{notice}</span>
-                        <Button variant="subtle" size="sm" onClick={() => setNotice('')} aria-label={t('close')}>
-                            <FiX />
-                        </Button>
+                    <div
+                        className={`toast toast-${notice.status}`}
+                        role={notice.status === 'error' ? 'alert' : 'status'}
+                        aria-live={notice.status === 'error' ? 'assertive' : 'polite'}
+                    >
+                        <span className="toast-icon" aria-hidden>
+                            {notice.status === 'success' ? (
+                                <FiCheckCircle size={18} />
+                            ) : notice.status === 'warning' ? (
+                                <FiAlertTriangle size={18} />
+                            ) : notice.status === 'error' ? (
+                                <FiAlertCircle size={18} />
+                            ) : (
+                                <FiInfo size={18} />
+                            )}
+                        </span>
+                        <div className="toast-body">
+                            {notice.title && <div className="toast-title">{notice.title}</div>}
+                            <div className="toast-message">{notice.message}</div>
+                        </div>
+                        <button
+                            type="button"
+                            className="toast-close"
+                            onClick={() => setNotice(null)}
+                            aria-label={t('close')}
+                        >
+                            <FiX size={15} />
+                        </button>
                     </div>
                 )}
                 {!editor.ready && (
