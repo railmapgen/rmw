@@ -80,19 +80,25 @@ describe('exportMapImage', () => {
     it('detects Tauri through rmgRuntime when no override is provided', async () => {
         const isTauriSpy = vi.spyOn(rmgRuntime, 'isTauri').mockReturnValue(true);
         const invoke = vi.fn().mockResolvedValue(undefined);
-        (window.parent as Window & { __TAURI__?: { core: { invoke: typeof invoke } } }).__TAURI__ = {
+        const parentDescriptor = Object.getOwnPropertyDescriptor(window, 'parent');
+        Object.defineProperty(window, 'parent', { configurable: true, value: {} });
+        (window as Window & { __TAURI__?: { core: { invoke: typeof invoke } } }).__TAURI__ = {
             core: { invoke },
         };
 
-        await exportMapImage({
-            project: createProject('Runtime Desktop'),
-            format: 'png',
-            svgVersion: 2,
-            scale: 1000,
-            isTransparent: true,
-            isSystemFontsOnly: true,
-            includeWatermark: false,
-        });
+        try {
+            await exportMapImage({
+                project: createProject('Runtime Desktop'),
+                format: 'png',
+                svgVersion: 2,
+                scale: 1000,
+                isTransparent: true,
+                isSystemFontsOnly: true,
+                includeWatermark: false,
+            });
+        } finally {
+            if (parentDescriptor) Object.defineProperty(window, 'parent', parentDescriptor);
+        }
 
         expect(isTauriSpy).toHaveBeenCalledOnce();
         expect(invoke).toHaveBeenCalledWith('render_image', expect.any(Object));
