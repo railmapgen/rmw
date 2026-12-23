@@ -6,19 +6,32 @@ import { ProjectDB } from './storage/project-db';
 export const db = new ProjectDB();
 type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
 
+const isValidView = (value: unknown): value is View =>
+    !!value &&
+    typeof value === 'object' &&
+    Number.isFinite((value as View).x) &&
+    Number.isFinite((value as View).y) &&
+    Number.isFinite((value as View).scale) &&
+    (value as View).scale > 0;
+
+const viewSettingKey = (projectId: string) => `view:${projectId}`;
+
 export function useEditor() {
     const [project, setProject] = useState<Project>(() => createProject());
+    const [view, setViewState] = useState<View>(() => project.view);
     const [ready, setReady] = useState(false);
     const [status, setStatus] = useState<SaveStatus>('saving');
     const [saveError, setSaveError] = useState('');
     // Publish through this ref, never an impure React state updater. Several
     // edits in one event therefore see the latest edit even before rendering.
     const current = useRef(project);
+    const viewRef = useRef<View>(project.view);
     const past = useRef<Project[]>([]);
     const future = useRef<Project[]>([]);
     const versions = useRef(new Map<string, number>());
     const queue = useRef<Promise<void>>(Promise.resolve());
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const viewTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const mounted = useRef(false);
     const navigation = useRef(0);
     const switching = useRef(false);
@@ -27,6 +40,11 @@ export function useEditor() {
     const publish = useCallback((next: Project) => {
         current.current = next;
         setProject(next);
+    }, []);
+
+    const publishView = useCallback((next: View) => {
+        viewRef.current = next;
+        setViewState(next);
     }, []);
 
     const save = useCallback((snapshot: Project = current.current): Promise<void> => {
@@ -43,7 +61,8 @@ export function useEditor() {
                 // Equal saves must not rotate recovery; delayed older saves must not
                 // replace a newer successfully persisted generation.
                 if (persisted === undefined || snapshot.contentVersion > persisted) {
-                    await db.saveProject(snapshot, persisted ?? 0);
+                    // Immer-produced snapshots are immutable, so skip synchronous structuredClone.
+                    await db.saveProject(snapshot, persisted ?? 0, false, { immutable: true });
                     versions.current.set(snapshot.projectId, snapshot.contentVersion);
                 }
                 if (current.current.projectId === snapshot.projectId && lastProjectId.current !== snapshot.projectId) {
@@ -76,6 +95,7 @@ export function useEditor() {
         return () => {
             mounted.current = false;
             clearTimeout(timer.current);
+            clearTimeout(viewTimer.current);
         };
     }, []);
 
@@ -89,8 +109,13 @@ export function useEditor() {
                 if (!active || token !== navigation.current) return;
                 lastProjectId.current = id;
                 if (stored) {
+                    const savedView = await db
+                        .getSetting<View>(viewSettingKey(stored.projectId))
+                        .catch(() => undefined);
+                    if (!active || token !== navigation.current) return;
                     versions.current.set(stored.projectId, stored.contentVersion);
                     publish(stored);
+                    publishView(isValidView(savedView) ? savedView : stored.view);
                     setStatus('saved');
                 } else setStatus('unsaved');
             } catch (error) {
@@ -105,7 +130,7 @@ export function useEditor() {
         return () => {
             active = false;
         };
-    }, [publish]);
+    }, [publish, publishView]);
 
     useEffect(() => {
         if (!ready || switching.current || versions.current.get(project.projectId) === project.contentVersion) return;
@@ -130,6 +155,7 @@ export function useEditor() {
             const previous = current.current;
             const next = createNextState(previous, draft => {
                 change(draft);
+                draft.view = viewRef.current;
                 draft.contentVersion = previous.contentVersion + 1;
                 draft.updatedAt = Date.now();
             });
@@ -144,12 +170,21 @@ export function useEditor() {
     );
     const commit = useCallback((change: (draft: Project) => void) => changeProject(change, true), [changeProject]);
     const transient = useCallback((change: (draft: Project) => void) => changeProject(change, false), [changeProject]);
+
+    // Keep camera movement independent of project state so pan/zoom never bumps
+    // contentVersion, triggers full-document autosave, or re-renders sidebars.
     const setView = useCallback(
-        (view: View) =>
-            transient(draft => {
-                draft.view = view;
-            }),
-        [transient]
+        (next: View) => {
+            publishView(next);
+            const projectId = current.current.projectId;
+            clearTimeout(viewTimer.current);
+            viewTimer.current = setTimeout(() => {
+                if (current.current.projectId === projectId) {
+                    void db.setSetting(viewSettingKey(projectId), viewRef.current).catch(() => undefined);
+                }
+            }, 1000);
+        },
+        [publishView]
     );
 
     const restoreHistory = useCallback(
@@ -157,7 +192,7 @@ export function useEditor() {
             const previous = current.current;
             publish({
                 ...snapshot,
-                view: previous.view,
+                view: viewRef.current,
                 revision: Math.max(previous.revision, snapshot.revision),
                 activeLayerId: snapshot.layers.some(layer => layer.id === previous.activeLayerId)
                     ? previous.activeLayerId
@@ -187,6 +222,7 @@ export function useEditor() {
             const token = ++navigation.current;
             switching.current = true;
             clearTimeout(timer.current);
+            clearTimeout(viewTimer.current);
             try {
                 // Flush again if another edit arrived while the previous save ran.
                 do {
@@ -202,21 +238,27 @@ export function useEditor() {
                 // The library may have read its document before the flush above.
                 const incoming = existing ? ((await db.loadProject(next.projectId)) ?? next) : structuredClone(next);
                 if (token !== navigation.current) return;
+                const savedView = existing
+                    ? await db.getSetting<View>(viewSettingKey(incoming.projectId)).catch(() => undefined)
+                    : undefined;
+                if (token !== navigation.current) return;
                 if (existing) versions.current.set(incoming.projectId, incoming.contentVersion);
                 past.current = [];
                 future.current = [];
                 publish(incoming);
+                publishView(isValidView(savedView) ? savedView : incoming.view);
                 setReady(true);
                 await save(incoming);
             } finally {
                 if (token === navigation.current) switching.current = false;
             }
         },
-        [publish, save]
+        [publish, publishView, save]
     );
 
     return {
         project,
+        view,
         ready,
         status,
         saveError,

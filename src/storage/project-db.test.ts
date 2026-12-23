@@ -224,6 +224,13 @@ describe('ProjectDB', () => {
         expect(await db.getSetting<boolean>('editor')).toBe(false);
     });
 
+    it('supports saving immutable snapshots without cloning', async () => {
+        const project = fixture();
+        await db.saveProject(project, 0, false, { immutable: true });
+        expect(await db.loadProject(project.projectId)).toEqual(project);
+        expect((await db.listProjects())[0].featureCount).toBe(1);
+    });
+
     it('closes its connection on versionchange so another tab can upgrade', async () => {
         await db.saveProject(fixture());
         const upgraded = await new Promise<IDBDatabase>((resolve, reject) => {

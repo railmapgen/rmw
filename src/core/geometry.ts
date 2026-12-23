@@ -653,7 +653,31 @@ export function combinePolygons(a: MultiPolygon, b: MultiPolygon, op: PolygonCli
     return runPolygonClipping(a, b, op);
 }
 
+function multiPolygonBounds(polygons: MultiPolygon): Bounds | null {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const poly of polygons) {
+        for (const ring of poly) {
+            for (const [x, y] of ring) {
+                if (x < minX) minX = x;
+                if (y < minY) minY = y;
+                if (x > maxX) maxX = x;
+                if (y > maxY) maxY = y;
+            }
+        }
+    }
+    return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
 export function clipPolygons(polygons: MultiPolygon, b: Bounds): MultiPolygon {
+    if (!polygons.length) return [];
+    const bounds = multiPolygonBounds(polygons);
+    if (!bounds || !intersectsBounds(bounds, b)) return [];
+    if (bounds.minX >= b.minX && bounds.maxX <= b.maxX && bounds.minY >= b.minY && bounds.maxY <= b.maxY) {
+        return polygons;
+    }
     return combinePolygons(
         polygons,
         [
@@ -730,8 +754,11 @@ export function hitTestFeature(feature: Feature, point: Point, tolerance = 3): b
 interface IndexedFeature extends Bounds {
     feature: Feature;
 }
+const INCREMENTAL_INDEX_LIMIT = 64;
+
 export class FeatureIndex {
     private tree = new RBush<IndexedFeature>();
+    private items = new Map<string, IndexedFeature>();
     constructor(
         features: Feature[] = [],
         private boundsForFeature: (feature: Feature) => Bounds = geometryBounds
@@ -740,7 +767,51 @@ export class FeatureIndex {
     }
     reset(features: Feature[]) {
         this.tree.clear();
-        this.tree.load(features.map(feature => ({ ...this.boundsForFeature(feature), feature })));
+        this.items.clear();
+        const entries: IndexedFeature[] = [];
+        for (const feature of features) {
+            const entry: IndexedFeature = { ...this.boundsForFeature(feature), feature };
+            this.items.set(feature.id, entry);
+            entries.push(entry);
+        }
+        this.tree.load(entries);
+    }
+    add(feature: Feature) {
+        const existing = this.items.get(feature.id);
+        if (existing) this.tree.remove(existing);
+        const entry: IndexedFeature = { ...this.boundsForFeature(feature), feature };
+        this.items.set(feature.id, entry);
+        this.tree.insert(entry);
+    }
+    remove(id: string) {
+        const existing = this.items.get(id);
+        if (!existing) return;
+        this.tree.remove(existing);
+        this.items.delete(id);
+    }
+    update(feature: Feature) {
+        this.add(feature);
+    }
+    sync(features: Feature[], changedIds: Iterable<string>, removedIds: Iterable<string>) {
+        if (!this.items.size) {
+            this.reset(features);
+            return;
+        }
+        const changed = Array.isArray(changedIds) ? changedIds : [...changedIds];
+        const removed = Array.isArray(removedIds) ? removedIds : [...removedIds];
+        if (changed.length + removed.length > INCREMENTAL_INDEX_LIMIT) {
+            this.reset(features);
+            return;
+        }
+        if (!changed.length && !removed.length) return;
+        const byId = new Map<string, Feature>();
+        for (const feature of features) byId.set(feature.id, feature);
+        for (const id of removed) this.remove(id);
+        for (const id of changed) {
+            const feature = byId.get(id);
+            if (feature) this.add(feature);
+            else this.remove(id);
+        }
     }
     search(bounds: Bounds) {
         return this.tree.search(bounds).map(item => item.feature);

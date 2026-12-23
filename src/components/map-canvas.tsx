@@ -30,7 +30,7 @@ import {
 } from '../core/model';
 import { TileRenderer } from '../render/tile-renderer';
 import { PREVIEW_STYLE_CSS, renderFeatureMarkup, renderFeatureLabelsMarkup } from '../render/svg';
-import { featureLabels, hitTestFeatureLabel } from '../core/labels';
+import { featureLabels, featureRenderBounds, hitTestFeatureLabel } from '../core/labels';
 import { snapPoint } from '../core/snapping';
 import { parallelRoute, parallelSnapRadius, snapParallel } from '../core/parallel-snapping';
 import { paintBuildings, type BrushDensity, type BrushSize } from '../core/building-brush';
@@ -40,7 +40,10 @@ import { mapScale } from '../core/map-scale';
 import {
     appendFreehandPoints,
     appendLineAnchors,
+    applyWheelGesture,
     canvasTargetLayer,
+    classifyWheelGesture,
+    computePinchView,
     fitCanvasView,
     isInteractiveTarget,
     isTextEntryTarget,
@@ -69,6 +72,7 @@ export interface CanvasActions {
 }
 interface Props {
     project: Project;
+    view?: View;
     tool: Tool;
     kind: FeatureKind;
     mode: CurveMode;
@@ -128,6 +132,7 @@ const KEYBOARD_PAN_SPEED = 480;
 export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(props, ref) {
     const { project, tool, kind, mode, solo, selectedId, nodeIndex, onSelect, onNode, onCommit, onView, onMessage } =
         props;
+    const activeView = props.view ?? project.view;
     const featureKind = tool === 'river' ? 'area-water' : tool === 'building' ? 'building' : kind;
     const lineTool = tool === 'road' || tool === 'rail' || tool === 'river';
     const populationDensity = props.populationDensity ?? DEFAULT_POPULATION_DENSITY;
@@ -136,7 +141,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         canvas = useRef<HTMLCanvasElement>(null),
         renderer = useRef<TileRenderer | null>(null);
     const [size, setSize] = useState({ width: 800, height: 600 });
-    const scale = mapScale(project.view, Math.min(128, size.width * 0.3));
+    const scale = mapScale(activeView, Math.min(128, size.width * 0.3));
     const scaleDistance = t(scale.meters >= 1000 ? 'scaleKilometers' : 'scaleMeters', {
         distance: (scale.meters >= 1000 ? scale.meters / 1000 : scale.meters).toLocaleString(i18n?.language),
     });
@@ -187,11 +192,28 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     const space = useRef(false),
         raf = useRef<number | undefined>(undefined),
         latestMove = useRef<(() => void) | null>(null);
-    const keyboardView = useRef(project.view);
+    const wheelRaf = useRef<number | undefined>(undefined),
+        pendingWheelView = useRef<View | null>(null),
+        pinchRaf = useRef<number | undefined>(undefined),
+        pendingPinchView = useRef<View | null>(null),
+        lastPanAtRef = useRef(0);
+    const keyboardView = useRef(activeView);
+    const viewRef = useRef(activeView);
+    const sizeRef = useRef(size);
+    const onViewRef = useRef(onView);
     useLayoutEffect(() => {
-        keyboardView.current = project.view;
-    }, [project.view]);
-    const selected = project.features.find(f => f.id === selectedId);
+        keyboardView.current = activeView;
+        viewRef.current = activeView;
+    }, [activeView]);
+    useLayoutEffect(() => {
+        sizeRef.current = size;
+    }, [size]);
+    useLayoutEffect(() => {
+        onViewRef.current = onView;
+    }, [onView]);
+    const featureById = useMemo(() => new Map(project.features.map(f => [f.id, f])), [project.features]);
+    // Read selected directly from project.features so in-place fixture mutations in tests stay visible.
+    const selected = selectedId ? project.features.find(f => f.id === selectedId) : undefined;
     const selectedLayer = selected ? project.layers.find(l => l.id === selected.layerId) : undefined;
     const canEditSelection =
         !!selectedLayer?.visible && !selectedLayer?.locked && (!solo || solo === selected?.layerId);
@@ -211,19 +233,40 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         const layer = project.layers.find(item => item.id === feature.layerId);
         return !!layer?.visible && !layer.locked && (!solo || solo === feature.layerId);
     };
+    const featureIndexRef = useRef<FeatureIndex | null>(null);
+    const prevFeaturesRef = useRef<Feature[] | null>(null);
+    const prevFeatureMapRef = useRef<Map<string, Feature>>(new Map());
     const featureIndex = useMemo(() => {
-        const index = new FeatureIndex();
-        index.reset(project.features);
+        if (!featureIndexRef.current) {
+            featureIndexRef.current = new FeatureIndex(project.features, featureRenderBounds);
+            prevFeaturesRef.current = project.features;
+            prevFeatureMapRef.current = featureById;
+            return featureIndexRef.current;
+        }
+        const index = featureIndexRef.current;
+        if (prevFeaturesRef.current === project.features) return index;
+        const prevMap = prevFeatureMapRef.current;
+        const changedIds: string[] = [];
+        const removedIds: string[] = [];
+        for (const feature of project.features) {
+            if (prevMap.get(feature.id) !== feature) changedIds.push(feature.id);
+        }
+        for (const id of prevMap.keys()) {
+            if (!featureById.has(id)) removedIds.push(id);
+        }
+        index.sync(project.features, changedIds, removedIds);
+        prevFeaturesRef.current = project.features;
+        prevFeatureMapRef.current = featureById;
         return index;
-    }, [project.features]);
+    }, [project.features, featureById]);
     const order = useMemo(() => new Map(visibleFeatures.map((f, i) => [f.id, i])), [visibleFeatures]);
-    const world = (p: Point, view = project.view): Point => ({
+    const world = (p: Point, view = activeView): Point => ({
         x: (p.x - size.width / 2) / view.scale + view.x,
         y: (p.y - size.height / 2) / view.scale + view.y,
     });
     const screen = (p: Point): Point => ({
-        x: (p.x - project.view.x) * project.view.scale + size.width / 2,
-        y: (p.y - project.view.y) * project.view.scale + size.height / 2,
+        x: (p.x - activeView.x) * activeView.scale + size.width / 2,
+        y: (p.y - activeView.y) * activeView.scale + size.height / 2,
     });
     const pointer = (e: { clientX: number; clientY: number }): Point => {
         const b = host.current!.getBoundingClientRect();
@@ -249,7 +292,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             ? movingGroup.map(feature => feature.id)
             : moving
               ? [moving.id]
-              : draft && project.features.some(f => f.id === draft.feature.id)
+              : draft && featureById.has(draft.feature.id)
                 ? [draft.feature.id]
                 : []
     );
@@ -259,14 +302,14 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 ?.draw(
                     canvas.current,
                     project,
-                    project.view,
+                    activeView,
                     size.width,
                     size.height,
                     solo,
                     editingKey !== '[]' ? new Set<string>(JSON.parse(editingKey)) : undefined
                 )
                 .catch(e => onMessage(String(e)));
-    }, [project, size, solo, editingKey, onMessage]);
+    }, [project, activeView, size, solo, editingKey, onMessage]);
     useEffect(() => props.onDraft(!!draft || !!brushPreview.length), [!!draft, !!brushPreview.length]);
     useEffect(() => {
         discardMove();
@@ -414,7 +457,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         if (!props.snapEnabled) setSnap(null);
     }, [props.snapEnabled]);
     function snapped(point: Point, excludeId?: string, parallel = false): Point {
-        const tolerance = 12 / project.view.scale;
+        const tolerance = 12 / activeView.scale;
         const value = draftRef.current;
         const sourceFeature = parallel && lineTool ? value?.feature : undefined;
         const source = parallel && lineTool ? (sourceFeature ?? { kind: featureKind, riverWidth: 8 }) : undefined;
@@ -487,8 +530,18 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         return result?.point ?? point;
     }
     function nameLabelAt(point: Point) {
-        for (const feature of sortedFeatures(project, solo).reverse()) {
-            const label = hitTestFeatureLabel(feature, point, 3 / project.view.scale);
+        const tolerance = 3 / activeView.scale;
+        const candidates = featureIndex
+            .search({
+                minX: point.x - tolerance,
+                minY: point.y - tolerance,
+                maxX: point.x + tolerance,
+                maxY: point.y + tolerance,
+            })
+            .filter(feature => order.has(feature.id))
+            .sort((a, b) => order.get(b.id)! - order.get(a.id)!);
+        for (const feature of candidates) {
+            const label = hitTestFeatureLabel(feature, point, tolerance);
             if (label) return { feature, label };
         }
         return undefined;
@@ -496,7 +549,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     function hitAt(point: Point) {
         const name = nameLabelAt(point);
         if (name) return { feature: name.feature, labelId: name.label.id };
-        const tolerance = 8 / project.view.scale;
+        const tolerance = 8 / activeView.scale;
         const feature = featureIndex
             .search({
                 minX: point.x - tolerance,
@@ -506,7 +559,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             })
             .filter(feature => order.has(feature.id))
             .sort((a, b) => order.get(b.id)! - order.get(a.id)!)
-            .find(feature => hitTestFeature(feature, point, 6 / project.view.scale));
+            .find(feature => hitTestFeature(feature, point, 6 / activeView.scale));
         return feature ? { feature, labelId: undefined } : undefined;
     }
     function selectMany(ids: string[]) {
@@ -517,7 +570,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     function beginGroupMove(p: Point, w: Point) {
         const features = selectedFeatures.filter(canEditFeature);
         if (!features.length) return;
-        drag.current = { type: 'group-move', features, screen: p, world: w, view: project.view };
+        drag.current = { type: 'group-move', features, screen: p, world: w, view: activeView };
         onNode(null);
     }
     function finishGroupMove() {
@@ -537,15 +590,15 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         const points = selectionPathRef.current;
         setSelectionPath([]);
         const extended = points.some(
-            point => Math.hypot(point.x - d.world.x, point.y - d.world.y) * project.view.scale >= 3
+            point => Math.hypot(point.x - d.world.x, point.y - d.world.y) * activeView.scale >= 3
         );
         if (!extended && Math.hypot(p.x - d.screen.x, p.y - d.screen.y) < 3) {
             const hit = isOwned(world(p), project.tiles) ? hitAt(world(p)) : undefined;
             selectMany(hit && canEditFeature(hit.feature) ? [hit.feature.id] : []);
             return;
         }
-        const candidates = sortedFeatures(project, solo).filter(canEditFeature);
-        const features = featuresInSelection(candidates, points, 1 / project.view.scale, project.tiles);
+        const candidates = visibleFeatures.filter(canEditFeature);
+        const features = featuresInSelection(candidates, points, 1 / activeView.scale, project.tiles);
         selectMany(features.map(feature => feature.id));
     }
     function paintAt(point: Point) {
@@ -554,7 +607,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         const placed = paintBuildings({
             point,
             previous: stroke.previous,
-            features: [...sortedFeatures(project, solo), ...stroke.features],
+            features: [...visibleFeatures, ...stroke.features],
             tiles: project.tiles,
             layerId: stroke.layerId,
             buildingSize: props.buildingSize ?? 'medium',
@@ -788,6 +841,26 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         }
         latestMove.current = null;
     }
+    function discardPinchRaf() {
+        if (pinchRaf.current !== undefined) {
+            cancelAnimationFrame(pinchRaf.current);
+            pinchRaf.current = undefined;
+        }
+        pendingPinchView.current = null;
+    }
+    function flushPinchRaf() {
+        if (pinchRaf.current !== undefined) {
+            cancelAnimationFrame(pinchRaf.current);
+            pinchRaf.current = undefined;
+        }
+        const pending = pendingPinchView.current;
+        pendingPinchView.current = null;
+        if (pending) {
+            viewRef.current = pending;
+            keyboardView.current = pending;
+            onViewRef.current(pending);
+        }
+    }
     function flushMove() {
         if (raf.current !== undefined) {
             cancelAnimationFrame(raf.current);
@@ -798,6 +871,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         pending?.();
     }
     function clearGesture() {
+        discardPinchRaf();
         for (const id of pointers.current.keys()) {
             if (host.current?.hasPointerCapture?.(id)) host.current.releasePointerCapture(id);
         }
@@ -808,7 +882,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     }
     function finalizeFreehand() {
         const value = draftRef.current;
-        if (value?.feature.geometry.type === 'freeform') setDraft(simplifyFreehandDraft(value, 1 / project.view.scale));
+        if (value?.feature.geometry.type === 'freeform') setDraft(simplifyFreehandDraft(value, 1 / activeView.scale));
     }
     function beginPan(e: ReactPointerEvent, p: Point) {
         // A mouse button chord can interrupt a stroke without another pointerdown.
@@ -823,7 +897,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         pointers.current.set(e.pointerId, p);
         host.current?.setPointerCapture(e.pointerId);
         gesture.current = { pointerId: e.pointerId, beforeDraft: draftRef.current };
-        drag.current = { type: 'pan', screen: p, world: world(p), view: project.view, button: e.button };
+        drag.current = { type: 'pan', screen: p, world: world(p), view: activeView, button: e.button };
     }
     function start(e: ReactPointerEvent<HTMLDivElement>) {
         if ((e.target as HTMLElement).closest('[data-map-control]')) return;
@@ -834,11 +908,11 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             const visible = isOwned(w, project.tiles);
             const name = visible ? nameLabelAt(w) : undefined;
             const text = visible
-                ? sortedFeatures(project, solo)
+                ? [...visibleFeatures]
                       .reverse()
                       .find(
                           feature =>
-                              feature.geometry.type === 'text' && hitTestFeature(feature, w, 3 / project.view.scale)
+                              feature.geometry.type === 'text' && hitTestFeature(feature, w, 3 / activeView.scale)
                       )
                 : undefined;
             const feature = name?.feature ?? text;
@@ -860,6 +934,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             // The first finger might already have added an anchor or polygon vertex.
             // Restore exactly the state before this gesture, preserving earlier clicks.
             discardMove();
+            discardPinchRaf();
             if (gesture.current) setDraft(gesture.current.beforeDraft);
             setSnap(null);
             setHover(null);
@@ -871,14 +946,14 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             setBrushPreview([]);
             drag.current = null;
             const [a, b] = [...pointers.current.values()];
-            pinch.current = { a, b, view: { ...project.view } };
+            pinch.current = { a, b, view: { ...viewRef.current } };
             return;
         }
         if (pointers.current.size > 1) return;
         gesture.current = { pointerId: e.pointerId, beforeDraft: draftRef.current };
         let w = world(p);
         if (tool === 'pan' || space.current || e.button === 1) {
-            drag.current = { type: 'pan', screen: p, world: w, view: project.view, button: e.button };
+            drag.current = { type: 'pan', screen: p, world: w, view: activeView, button: e.button };
             return;
         }
         if (e.button !== 0) return;
@@ -893,7 +968,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     type: selectionMode === 'box' ? 'select-box' : 'select-lasso',
                     screen: p,
                     world: w,
-                    view: project.view,
+                    view: activeView,
                 };
                 setSelectionPath(selectionMode === 'box' ? rectangleSelection(w, w) : [w]);
                 return;
@@ -913,7 +988,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                         labelId: hit.labelId,
                         screen: p,
                         world: w,
-                        view: project.view,
+                        view: activeView,
                     };
                 return;
             }
@@ -921,7 +996,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             onNode(null);
             if (hit && hit.feature.id === selectedId) {
                 if (canEditFeature(hit.feature))
-                    drag.current = { type: 'move', feature: hit.feature, screen: p, world: w, view: project.view };
+                    drag.current = { type: 'move', feature: hit.feature, screen: p, world: w, view: activeView };
             }
             return;
         }
@@ -932,7 +1007,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         }
         if (tool === 'text') {
             const feature = newFeature({ type: 'text', position: w, text: t('labelDefault'), rotation: 0 });
-            if (feature) drag.current = { type: 'label', feature, screen: p, world: w, view: project.view };
+            if (feature) drag.current = { type: 'label', feature, screen: p, world: w, view: activeView };
             return;
         }
         if (tool === 'building' && props.buildingMode === 'brush' && !draftRef.current?.points) {
@@ -942,7 +1017,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 return;
             }
             brush.current = { features: [], previous: w, layerId: layer.id };
-            drag.current = { type: 'brush', screen: p, world: w, view: project.view };
+            drag.current = { type: 'brush', screen: p, world: w, view: activeView };
             paintAt(w);
             return;
         }
@@ -951,9 +1026,9 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             if (value?.points) {
                 if (
                     value.points.length >= 3 &&
-                    Math.hypot(w.x - value.points[0].x, w.y - value.points[0].y) * project.view.scale < 14
+                    Math.hypot(w.x - value.points[0].x, w.y - value.points[0].y) * activeView.scale < 14
                 ) {
-                    drag.current = { type: 'finish', screen: p, world: w, view: project.view };
+                    drag.current = { type: 'finish', screen: p, world: w, view: activeView };
                     return;
                 }
                 setDraft({ ...value, points: [...value.points, w] });
@@ -971,7 +1046,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     : newLineDraft({ type: 'freeform', points: [w], smoothing: 0.65 });
             if (next) {
                 setDraft(value ? next : rememberParallel(next, snapRef.current));
-                drag.current = { type: 'freehand', screen: p, world: w, view: project.view };
+                drag.current = { type: 'freehand', screen: p, world: w, view: activeView };
             }
             return;
         }
@@ -994,7 +1069,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 type: 'pen-point',
                 screen: p,
                 world: w,
-                view: project.view,
+                view: activeView,
             };
         }
     }
@@ -1013,23 +1088,28 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         }
         if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, p);
         if (pinch.current && pointers.current.size >= 2) {
-            const [a, b] = [...pointers.current.values()],
-                initial = pinch.current;
-            const startDistance = Math.hypot(initial.a.x - initial.b.x, initial.a.y - initial.b.y) || 1;
-            const scale = Math.min(
-                32,
-                Math.max(0.04, (initial.view.scale * Math.hypot(a.x - b.x, a.y - b.y)) / startDistance)
-            );
-            const from = { x: (initial.a.x + initial.b.x) / 2, y: (initial.a.y + initial.b.y) / 2 },
-                to = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-                center = world(from, initial.view);
-            onView({
-                x: center.x - (to.x - size.width / 2) / scale,
-                y: center.y - (to.y - size.height / 2) / scale,
-                scale,
-            });
+            const [a, b] = [...pointers.current.values()];
+            const next = computePinchView(pinch.current, a, b, sizeRef.current);
+            if (pinchRaf.current === undefined) {
+                viewRef.current = next;
+                keyboardView.current = next;
+                onViewRef.current(next);
+                pinchRaf.current = requestAnimationFrame(() => {
+                    pinchRaf.current = undefined;
+                    const pending = pendingPinchView.current;
+                    pendingPinchView.current = null;
+                    if (pending) {
+                        viewRef.current = pending;
+                        keyboardView.current = pending;
+                        onViewRef.current(pending);
+                    }
+                });
+            } else {
+                pendingPinchView.current = next;
+            }
             return;
         }
+        const moveSlop = e.pointerType === 'touch' ? 6 : 2;
         latestMove.current = () => {
             const d = drag.current;
             const current = draftRef.current;
@@ -1073,7 +1153,9 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 ? snapped(candidate, d?.feature?.id, !d || d.type === 'freehand' || d.type === 'pen-point')
                 : raw;
             if (!shouldSnap) setSnap(null);
-            setHover(w);
+            // Skip hover state updates when idle (no active draft and not using building brush)
+            // to avoid re-rendering the entire canvas on plain pointer movement.
+            if (current !== null || (tool === 'building' && props.buildingMode === 'brush')) setHover(w);
             if (!d) return;
             if (d.type === 'label' || d.type === 'finish') return;
             if (d.type === 'pan') {
@@ -1091,12 +1173,12 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             if (d.type === 'select-lasso') {
                 const points = selectionPathRef.current;
                 const last = points.at(-1);
-                if (!last || Math.hypot(w.x - last.x, w.y - last.y) * project.view.scale >= 2)
+                if (!last || Math.hypot(w.x - last.x, w.y - last.y) * activeView.scale >= 2)
                     setSelectionPath([...points, w]);
                 return;
             }
             if (d.type === 'group-move') {
-                if (Math.hypot(p.x - d.screen.x, p.y - d.screen.y) > 2)
+                if (Math.hypot(p.x - d.screen.x, p.y - d.screen.y) > moveSlop)
                     setMovingGroup(
                         d.features!.map(feature => translateFeature(feature, w.x - d.world.x, w.y - d.world.y))
                     );
@@ -1114,7 +1196,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     if (value?.feature.geometry.type !== 'freeform') return value;
                     const g = value.feature.geometry,
                         last = g.points.at(-1)!;
-                    if (Math.hypot(w.x - last.x, w.y - last.y) * project.view.scale < 2) return value;
+                    if (Math.hypot(w.x - last.x, w.y - last.y) * activeView.scale < 2) return value;
                     return appendFreehandPoints(value, w, snapRef.current, visibleFeatures);
                 });
                 return;
@@ -1133,24 +1215,33 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 return;
             }
             if (d.type === 'move') {
-                if (Math.hypot(p.x - d.screen.x, p.y - d.screen.y) > 2) setMoving(translateFeature(d.feature, dx, dy));
+                if (Math.hypot(p.x - d.screen.x, p.y - d.screen.y) > moveSlop)
+                    setMoving(translateFeature(d.feature, dx, dy));
                 return;
             }
-            const feature = structuredClone(d.feature),
-                g = feature.geometry;
+            const g = d.feature.geometry;
+            let nextGeometry: Geometry;
             if (g.type === 'bezier') {
-                g.anchors = resolveBezierAnchors(g.anchors);
-                const anchor = g.anchors[d.index!];
-                if (d.type === 'node') {
-                    anchor.x = w.x;
-                    anchor.y = w.y;
-                }
-                g.anchors = resolveBezierAnchors(g.anchors);
-            } else if (g.type === 'freeform') g.points[d.index!] = { ...g.points[d.index!], ...w };
-            else if (g.type === 'polygon') g.polygons[d.poly!][d.ring!][d.index!] = [w.x, w.y];
-            else if (g.type === 'text') g.position = w;
-            feature.geometry = withAutomaticCurvature(feature.geometry);
-            setMoving(feature);
+                const anchors = resolveBezierAnchors(g.anchors).map((anchor, i) =>
+                    i === d.index! && d.type === 'node' ? { ...anchor, x: w.x, y: w.y } : anchor
+                );
+                nextGeometry = { ...g, anchors: resolveBezierAnchors(anchors) };
+            } else if (g.type === 'freeform') {
+                const points = g.points.map((pt, i) => (i === d.index! ? { ...pt, ...w } : pt));
+                nextGeometry = { ...g, points };
+            } else if (g.type === 'polygon') {
+                const polygons = g.polygons.map((poly, pi) =>
+                    pi === d.poly!
+                        ? poly.map((ring, ri) =>
+                              ri === d.ring! ? ring.map((coord, i) => (i === d.index! ? [w.x, w.y] : coord)) : ring
+                          )
+                        : poly
+                );
+                nextGeometry = { ...g, polygons };
+            } else {
+                nextGeometry = { ...g, position: w };
+            }
+            setMoving({ ...d.feature, geometry: withAutomaticCurvature(nextGeometry) });
         };
         if (raf.current === undefined)
             raf.current = requestAnimationFrame(() => {
@@ -1160,8 +1251,11 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             });
     }
     function end(e: ReactPointerEvent<HTMLDivElement>, cancelled = false) {
-        if (pinch.current || cancelled) discardMove();
-        else {
+        if (pinch.current || cancelled) {
+            discardMove();
+            if (cancelled) discardPinchRaf();
+            else flushPinchRaf();
+        } else {
             // Use the release coordinate as the final sample even when the browser
             // coalesces its last pointermove into the pointerup event.
             if (drag.current && drag.current.type !== 'label' && drag.current.type !== 'finish') move(e);
@@ -1169,6 +1263,20 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         }
         pointers.current.delete(e.pointerId);
         if (pinch.current) {
+            if (pointers.current.size === 1 && !cancelled) {
+                // Seamlessly hand off the remaining touch finger to panning without jumping.
+                pinch.current = null;
+                const [remainingPoint] = [...pointers.current.values()];
+                const v = viewRef.current;
+                drag.current = {
+                    type: 'pan',
+                    screen: remainingPoint,
+                    world: world(remainingPoint, v),
+                    view: v,
+                    button: 0,
+                };
+                return;
+            }
             if (pointers.current.size < 2) pinch.current = null;
             drag.current = null;
             return;
@@ -1255,7 +1363,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             ring,
             screen: p,
             world: world(p),
-            view: project.view,
+            view: activeView,
         };
         if (poly !== undefined && ring !== undefined && feature.geometry.type === 'polygon') {
             let offset = 0;
@@ -1272,15 +1380,53 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         const element = host.current!;
         const wheel = (e: WheelEvent) => {
             e.preventDefault();
-            const p = pointer(e),
-                w = world(p),
-                scale = Math.min(32, Math.max(0.04, project.view.scale * Math.exp(-e.deltaY * 0.0015)));
-            onView({ x: w.x - (p.x - size.width / 2) / scale, y: w.y - (p.y - size.height / 2) / scale, scale });
+            const now = performance.now();
+            const gesture = classifyWheelGesture(e, lastPanAtRef.current, now);
+            if (gesture === 'trackpad-pan') lastPanAtRef.current = now;
+            const next = applyWheelGesture(viewRef.current, gesture, e, pointer(e), sizeRef.current);
+            viewRef.current = next;
+            keyboardView.current = next;
+            if (wheelRaf.current === undefined) {
+                onViewRef.current(next);
+                wheelRaf.current = requestAnimationFrame(() => {
+                    wheelRaf.current = undefined;
+                    const pending = pendingWheelView.current;
+                    pendingWheelView.current = null;
+                    if (pending) {
+                        viewRef.current = pending;
+                        keyboardView.current = pending;
+                        onViewRef.current(pending);
+                    }
+                });
+            } else {
+                pendingWheelView.current = next;
+            }
+        };
+        const preventGesture = (e: Event) => {
+            e.preventDefault();
         };
         element.addEventListener('wheel', wheel, { passive: false });
-        return () => element.removeEventListener('wheel', wheel);
-    }, [project.view, size]);
-    useEffect(() => discardMove, []);
+        // Prevent macOS Safari trackpad pinch from zooming the whole page.
+        element.addEventListener('gesturestart', preventGesture, { passive: false });
+        element.addEventListener('gesturechange', preventGesture, { passive: false });
+        return () => {
+            element.removeEventListener('wheel', wheel);
+            element.removeEventListener('gesturestart', preventGesture);
+            element.removeEventListener('gesturechange', preventGesture);
+            if (wheelRaf.current !== undefined) {
+                cancelAnimationFrame(wheelRaf.current);
+                wheelRaf.current = undefined;
+            }
+            pendingWheelView.current = null;
+        };
+    }, []);
+    useEffect(
+        () => () => {
+            discardMove();
+            discardPinchRaf();
+        },
+        []
+    );
     let preview = draft?.feature;
     if (draft?.points) {
         const points = hover ? [...draft.points, hover] : draft.points;
@@ -1291,7 +1437,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         };
     } else if (preview?.geometry.type === 'bezier' && hover && (!drag.current || drag.current.type === 'pen-point')) {
         const last = preview.geometry.anchors.at(-1);
-        if (!last || Math.hypot(hover.x - last.x, hover.y - last.y) * project.view.scale > 0.5)
+        if (!last || Math.hypot(hover.x - last.x, hover.y - last.y) * activeView.scale > 0.5)
             preview = {
                 ...preview,
                 geometry: {
@@ -1301,7 +1447,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
             };
     } else if (draft && preview?.geometry.type === 'freeform' && hover && !drag.current) {
         const last = preview.geometry.points.at(-1);
-        if (last && Math.hypot(hover.x - last.x, hover.y - last.y) * project.view.scale > 0.5)
+        if (last && Math.hypot(hover.x - last.x, hover.y - last.y) * activeView.scale > 0.5)
             preview = appendFreehandPoints(draft, hover, snap, visibleFeatures).feature;
     }
     if (preview && draft?.continuation)
@@ -1310,9 +1456,34 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     const groupOverlay =
         tool === 'select' && multiSelection ? (movingGroup.length ? movingGroup : selectedFeatures) : [];
     const offset = {
-        x: project.view.x - size.width / (2 * project.view.scale),
-        y: project.view.y - size.height / (2 * project.view.scale),
+        x: activeView.x - size.width / (2 * activeView.scale),
+        y: activeView.y - size.height / (2 * activeView.scale),
     };
+    const tileFillPath = useMemo(
+        () =>
+            project.tiles
+                .map(tile => `M${tile.x * 256 - WORLD_ORIGIN.x} ${tile.y * 256 - WORLD_ORIGIN.y}h256v256h-256Z`)
+                .join(''),
+        [project.tiles]
+    );
+    const gridPath = useMemo(() => blockGridPath(project.tiles, WORLD_ORIGIN), [project.tiles]);
+    const ownedClipRects = useMemo(
+        () =>
+            project.tiles.map(tile => (
+                <rect
+                    key={`${tile.x}/${tile.y}`}
+                    x={tile.x * 256 - WORLD_ORIGIN.x}
+                    y={tile.y * 256 - WORLD_ORIGIN.y}
+                    width={256}
+                    height={256}
+                />
+            )),
+        [project.tiles]
+    );
+    const previewStyleTag = useMemo(() => <style>{PREVIEW_STYLE_CSS}</style>, []);
+    const groundTx = (WORLD_ORIGIN.x - activeView.x) * activeView.scale + size.width / 2;
+    const groundTy = (WORLD_ORIGIN.y - activeView.y) * activeView.scale + size.height / 2;
+    const groundTransform = `translate(${groundTx} ${groundTy}) scale(${activeView.scale})`;
     const handle = (p: Point, key: string, callback?: (e: ReactPointerEvent) => void, active = false) => {
         const s = screen(p);
         return (
@@ -1375,21 +1546,16 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                     </pattern>
                 </defs>
                 <rect width="100%" height="100%" fill="url(#world-grid)" />
-                <path
-                    d={project.tiles
-                        .map(tile => `M${tile.x * 256 - offset.x} ${tile.y * 256 - offset.y}h256v256h-256Z`)
-                        .join('')}
-                    transform={`scale(${project.view.scale})`}
-                    fill="var(--map-paper)"
-                />
-                <path
-                    data-testid="block-grid"
-                    d={blockGridPath(project.tiles, offset)}
-                    transform={`scale(${project.view.scale})`}
-                    fill="none"
-                    stroke="var(--plot-line)"
-                    strokeWidth={1 / project.view.scale}
-                />
+                <g transform={groundTransform}>
+                    <path d={tileFillPath} fill="var(--map-paper)" />
+                    <path
+                        data-testid="block-grid"
+                        d={gridPath}
+                        fill="none"
+                        stroke="var(--plot-line)"
+                        strokeWidth={1 / activeView.scale}
+                    />
+                </g>
             </svg>
             <canvas ref={canvas} className="map-raster" aria-hidden="true" />
             <svg
@@ -1399,25 +1565,14 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 data-map-layer="true"
                 aria-hidden="true"
             >
-                <style>{PREVIEW_STYLE_CSS}</style>
+                {previewStyleTag}
                 <defs>
-                    <clipPath id="owned-clip">
-                        {project.tiles.map(tile => {
-                            const p = screen({ x: tile.x * 256, y: tile.y * 256 });
-                            return (
-                                <rect
-                                    key={`${tile.x}/${tile.y}`}
-                                    x={p.x}
-                                    y={p.y}
-                                    width={256 * project.view.scale}
-                                    height={256 * project.view.scale}
-                                />
-                            );
-                        })}
+                    <clipPath id="owned-clip" clipPathUnits="userSpaceOnUse" transform={groundTransform}>
+                        {ownedClipRects}
                     </clipPath>
                 </defs>
                 <g clipPath="url(#owned-clip)">
-                    <g transform={`scale(${project.view.scale})`}>
+                    <g transform={`scale(${activeView.scale})`}>
                         <g
                             className="rmp-map-tile"
                             data-level="zoomed"
@@ -1444,11 +1599,11 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                         {overlay.geometry.type !== 'text' && (
                             <path
                                 d={geometryPath(overlay.geometry, offset)}
-                                transform={`scale(${project.view.scale})`}
+                                transform={`scale(${activeView.scale})`}
                                 fill="none"
                                 stroke={GUIDE_COLOR}
-                                strokeWidth={1.3 / project.view.scale}
-                                strokeDasharray={`${4 / project.view.scale} ${3 / project.view.scale}`}
+                                strokeWidth={1.3 / activeView.scale}
+                                strokeDasharray={`${4 / activeView.scale} ${3 / activeView.scale}`}
                                 opacity=".8"
                             />
                         )}
@@ -1509,11 +1664,11 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                                 {geometry.type !== 'text' && (
                                     <path
                                         d={geometryPath(geometry, offset)}
-                                        transform={`scale(${project.view.scale})`}
+                                        transform={`scale(${activeView.scale})`}
                                         fill="none"
                                         stroke={GUIDE_COLOR}
-                                        strokeWidth={1.5 / project.view.scale}
-                                        strokeDasharray={`${4 / project.view.scale} ${3 / project.view.scale}`}
+                                        strokeWidth={1.5 / activeView.scale}
+                                        strokeDasharray={`${4 / activeView.scale} ${3 / activeView.scale}`}
                                     />
                                 )}
                                 {points.map((point, index) =>
@@ -1572,7 +1727,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                         data-testid="building-brush-cursor"
                         cx={screen(hover).x}
                         cy={screen(hover).y}
-                        r={{ small: 12, medium: 24, large: 40 }[props.brushSize ?? 'medium'] * project.view.scale}
+                        r={{ small: 12, medium: 24, large: 40 }[props.brushSize ?? 'medium'] * activeView.scale}
                         fill="none"
                         stroke={GUIDE_COLOR}
                         strokeWidth="1.5"
@@ -1631,7 +1786,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
                 </div>
             )}
             <div className="canvas-coordinate">
-                {Math.round(project.view.x - WORLD_ORIGIN.x)} , {Math.round(project.view.y - WORLD_ORIGIN.y)}{' '}
+                {Math.round(activeView.x - WORLD_ORIGIN.x)} , {Math.round(activeView.y - WORLD_ORIGIN.y)}{' '}
                 <span>· z13</span>
             </div>
             <div

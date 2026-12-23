@@ -6,19 +6,44 @@ import { featureRenderBounds } from '../core/labels';
 
 interface Raster {
     image: HTMLImageElement;
+    size: number;
     bytes: number;
     lastUsed: number;
+    prefix: string;
 }
 interface QueuedDecode {
     svg: string;
     size: number;
+    generation: number;
     resolve: (image: HTMLImageElement) => void;
     reject: (error: unknown) => void;
 }
+interface WorkerSlot {
+    worker: Worker;
+    pending: Map<number, { resolve: (svg: string) => void; reject: (reason: unknown) => void }>;
+}
+
+const SVG_CACHE_LIMIT = 256;
+const INCREMENTAL_INDEX_LIMIT = 64;
+const FALLBACK_REFINE_DELAY_MS = 90;
+
+const isAbortError = (error: unknown) =>
+    error instanceof DOMException
+        ? error.name === 'AbortError'
+        : typeof error === 'object' && error !== null && (error as { name?: string }).name === 'AbortError';
+
+const tileBounds = (tile: Tile): Bounds => ({
+    minX: tile.x * 256,
+    minY: tile.y * 256,
+    maxX: (tile.x + 1) * 256,
+    maxY: (tile.y + 1) * 256,
+});
 
 /** Canvas compositor. All source data and exports remain z13; raster scale is only a preview cache. */
 export class TileRenderer {
     private cache = new Map<string, Raster>();
+    private prefixKeys = new Map<string, Set<string>>();
+    private svgCache = new Map<string, { svg: string; lastUsed: number }>();
     private pending = new Map<string, Promise<HTMLImageElement>>();
     private queue: QueuedDecode[] = [];
     private activeDecodes = 0;
@@ -36,40 +61,106 @@ export class TileRenderer {
     private layerSignature = '';
     private tileVersions = new Map<string, number>();
     private serial = 0;
-    private worker: Worker | undefined;
+    private workers: WorkerSlot[] = [];
     private workerSequence = 0;
-    private workerPending = new Map<number, { resolve: (svg: string) => void; reject: (reason: unknown) => void }>();
+    private debounceTimer: ReturnType<typeof setTimeout> | undefined;
     private readonly maxBytes: number;
+
     constructor(maxBytes?: number) {
         this.maxBytes =
             maxBytes ??
             (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 64 : 128) * 1024 * 1024;
-        if (typeof Worker === 'function')
-            try {
-                this.worker = new Worker(new URL('../workers/tiles.worker.ts', import.meta.url), { type: 'module' });
-                this.worker.onmessage = ({ data }: { data: { id: number; svg?: string; error?: string } }) => {
-                    const request = this.workerPending.get(data.id);
-                    if (!request) return;
-                    this.workerPending.delete(data.id);
-                    if (data.error) request.reject(new Error(data.error));
-                    else request.resolve(data.svg!);
-                };
-                this.worker.onerror = () => {
-                    const error = new Error('Tile worker unavailable');
-                    for (const request of this.workerPending.values()) request.reject(error);
-                    this.workerPending.clear();
-                    this.worker?.terminate();
-                    this.worker = undefined;
-                };
-            } catch {
-                /* Restricted browsers retain the same geometry with a synchronous fallback. */
+        if (typeof Worker === 'function') {
+            const count = Math.min(4, Math.max(2, (globalThis.navigator?.hardwareConcurrency || 2) - 1));
+            for (let i = 0; i < count; i++) {
+                try {
+                    const worker = new Worker(new URL('../workers/tiles.worker.ts', import.meta.url), {
+                        type: 'module',
+                    });
+                    const slot: WorkerSlot = { worker, pending: new Map() };
+                    worker.onmessage = ({ data }: { data: { id: number; svg?: string; error?: string } }) => {
+                        const request = slot.pending.get(data.id);
+                        if (!request) return;
+                        slot.pending.delete(data.id);
+                        if (data.error) request.reject(new Error(data.error));
+                        else request.resolve(data.svg!);
+                    };
+                    worker.onerror = () => {
+                        const error = new Error('Tile worker unavailable');
+                        for (const request of slot.pending.values()) request.reject(error);
+                        slot.pending.clear();
+                        worker.terminate();
+                        this.workers = this.workers.filter(item => item !== slot);
+                    };
+                    this.workers.push(slot);
+                } catch {
+                    /* Restricted browsers retain the same geometry with a synchronous fallback. */
+                    break;
+                }
             }
+        }
+    }
+
+    private clearCaches() {
+        this.cache.clear();
+        this.prefixKeys.clear();
+        this.svgCache.clear();
+        this.cacheBytes = 0;
+    }
+
+    private setCachedRaster(key: string, raster: Raster) {
+        const prev = this.cache.get(key);
+        if (prev) this.cacheBytes -= prev.bytes;
+        this.cache.set(key, raster);
+        this.cacheBytes += raster.bytes;
+        let keys = this.prefixKeys.get(raster.prefix);
+        if (!keys) {
+            keys = new Set();
+            this.prefixKeys.set(raster.prefix, keys);
+        }
+        keys.add(key);
+    }
+
+    private deleteCachedRaster(key: string) {
+        const raster = this.cache.get(key);
+        if (!raster) return;
+        this.cache.delete(key);
+        this.cacheBytes -= raster.bytes;
+        const keys = this.prefixKeys.get(raster.prefix);
+        if (keys) {
+            keys.delete(key);
+            if (!keys.size) this.prefixKeys.delete(raster.prefix);
+        }
+    }
+
+    private findFallback(prefix: string, targetSize: number): Raster | undefined {
+        const keys = this.prefixKeys.get(prefix);
+        if (!keys?.size) return undefined;
+        let bestHigher: Raster | undefined;
+        let bestLower: Raster | undefined;
+        for (const key of keys) {
+            const raster = this.cache.get(key);
+            if (!raster) continue;
+            if (raster.size >= targetSize) {
+                if (!bestHigher || raster.size < bestHigher.size) bestHigher = raster;
+            } else if (!bestLower || raster.size > bestLower.size) {
+                bestLower = raster;
+            }
+        }
+        return bestHigher ?? bestLower;
+    }
+
+    private setCachedSvg(prefix: string, svg: string) {
+        this.svgCache.set(prefix, { svg, lastUsed: ++this.clock });
+        if (this.svgCache.size <= SVG_CACHE_LIMIT) return;
+        const entries = [...this.svgCache.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+        const removeCount = this.svgCache.size - SVG_CACHE_LIMIT;
+        for (let i = 0; i < removeCount; i++) this.svgCache.delete(entries[i][0]);
     }
 
     private refresh(project: Project) {
         if (project.projectId !== this.projectId) {
-            this.cache.clear();
-            this.cacheBytes = 0;
+            this.clearCaches();
             this.tileVersions.clear();
             this.previousFeatures.clear();
             this.featureSource = undefined;
@@ -94,6 +185,8 @@ export class TileRenderer {
                 : JSON.stringify(project.layers.map(l => [l.id, l.visible, l.order]));
         const all = signature !== this.layerSignature;
         const dirty: Bounds[] = [];
+        const changedIds: string[] = [];
+        const removedIds: string[] = [];
         let changedIndex = false;
         if (changedFeatures) {
             for (let i = 0; i < project.features.length; i++) {
@@ -101,6 +194,7 @@ export class TileRenderer {
                     old = this.previousFeatures.get(feature.id);
                 if (old !== feature) {
                     changedIndex = true;
+                    changedIds.push(feature.id);
                     if (!all) {
                         dirty.push(featureRenderBounds(feature));
                         if (old) dirty.push(featureRenderBounds(old));
@@ -110,8 +204,12 @@ export class TileRenderer {
                     dirty.push(featureRenderBounds(feature));
                 }
             }
-            for (const [id, feature] of this.previousFeatures)
-                if (!next.has(id)) dirty.push(featureRenderBounds(feature));
+            for (const [id, feature] of this.previousFeatures) {
+                if (!next.has(id)) {
+                    removedIds.push(id);
+                    dirty.push(featureRenderBounds(feature));
+                }
+            }
             if (next.size !== this.previousFeatures.size) changedIndex = true;
         }
         if (project.tiles !== this.tileSource) {
@@ -120,11 +218,23 @@ export class TileRenderer {
         }
         for (const tile of project.tiles) {
             const key = tileKey(tile),
-                b = { minX: tile.x * 256, minY: tile.y * 256, maxX: (tile.x + 1) * 256, maxY: (tile.y + 1) * 256 };
+                b = tileBounds(tile);
             if (all || !this.tileVersions.has(key) || dirty.some(d => intersectsBounds(d, b)))
                 this.tileVersions.set(key, ++this.serial);
         }
-        if (changedIndex || this.featureSource === undefined) this.index.reset(project.features);
+        if (this.featureSource === undefined) {
+            this.index.reset(project.features);
+        } else if (changedIndex) {
+            if (changedIds.length + removedIds.length <= INCREMENTAL_INDEX_LIMIT) {
+                for (const id of removedIds) this.index.remove(id);
+                for (const id of changedIds) {
+                    const feature = next.get(id);
+                    if (feature) this.index.update(feature);
+                }
+            } else {
+                this.index.reset(project.features);
+            }
+        }
         if (changedFeatures) this.featureOrder = new Map(project.features.map((feature, i) => [feature.id, i]));
         this.previousFeatures = next;
         this.layerSignature = signature;
@@ -144,6 +254,10 @@ export class TileRenderer {
         excludedIds?: Set<string>
     ): Promise<void> {
         if (this.disposed || width <= 0 || height <= 0) return;
+        if (this.debounceTimer !== undefined) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = undefined;
+        }
         this.refresh(project);
         const generation = ++this.generation,
             dpr = Math.min(2, globalThis.devicePixelRatio || 1);
@@ -161,17 +275,31 @@ export class TileRenderer {
             maxX: view.x + width / (2 * view.scale),
             maxY: view.y + height / (2 * view.scale),
         };
-        const visible = project.tiles.filter(t =>
-            intersectsBounds(viewport, {
-                minX: t.x * 256,
-                minY: t.y * 256,
-                maxX: (t.x + 1) * 256,
-                maxY: (t.y + 1) * 256,
-            })
-        );
+        const visible = project.tiles.filter(t => intersectsBounds(viewport, tileBounds(t)));
         const bucket = Math.max(0.25, Math.min(4, 2 ** Math.ceil(Math.log2(view.scale * dpr))));
         const size = Math.max(64, Math.round(256 * bucket));
-        const exclusion = excludedIds?.size ? [...excludedIds].sort().join(',') : '';
+
+        const excludedEntries: { id: string; bounds: Bounds }[] = [];
+        if (excludedIds?.size) {
+            for (const id of excludedIds) {
+                const feature = this.previousFeatures.get(id);
+                if (feature) excludedEntries.push({ id, bounds: featureRenderBounds(feature) });
+            }
+        }
+        const localExclusionFor = (bounds: Bounds) => {
+            if (!excludedEntries.length) return '';
+            const ids: string[] = [];
+            for (const entry of excludedEntries) {
+                if (intersectsBounds(entry.bounds, bounds)) ids.push(entry.id);
+            }
+            return ids.length ? ids.sort().join(',') : '';
+        };
+        const prefixFor = (tile: Tile) => {
+            const key = tileKey(tile);
+            const exclusion = localExclusionFor(tileBounds(tile));
+            return `${project.projectId}:${key}:${this.tileVersions.get(key)}:${solo ?? ''}:${exclusion}:`;
+        };
+
         const paint = (tile: Tile, image: HTMLImageElement) => {
             if (this.disposed || generation !== this.generation) return;
             const x = (tile.x * 256 - view.x) * view.scale + width / 2,
@@ -186,7 +314,8 @@ export class TileRenderer {
             context.drawImage(image, left, top, right - left, bottom - top);
         };
         const load = async (tile: Tile, shouldPaint: boolean, skipFallbackPaint = false) => {
-            const prefix = `${project.projectId}:${tileKey(tile)}:${this.tileVersions.get(tileKey(tile))}:${solo ?? ''}:${exclusion}:`;
+            const bounds = tileBounds(tile);
+            const prefix = prefixFor(tile);
             const key = `${prefix}${size}`,
                 existing = this.cache.get(key);
             if (existing) {
@@ -196,30 +325,29 @@ export class TileRenderer {
             }
             // A previous resolution remains useful while a sharper image is decoded.
             if (!skipFallbackPaint) {
-                const fallback = [...this.cache.entries()].find(([k]) => k.startsWith(prefix));
+                const fallback = this.findFallback(prefix, size);
                 if (fallback) {
-                    fallback[1].lastUsed = ++this.clock;
-                    if (shouldPaint) paint(tile, fallback[1].image);
+                    fallback.lastUsed = ++this.clock;
+                    if (shouldPaint) paint(tile, fallback.image);
                 }
             }
             let pending = this.pending.get(key);
             if (!pending) {
-                const bounds = {
-                    minX: tile.x * 256,
-                    minY: tile.y * 256,
-                    maxX: (tile.x + 1) * 256,
-                    maxY: (tile.y + 1) * 256,
-                };
                 const features = this.index
                     .search(bounds)
                     .filter(f => !excludedIds?.has(f.id))
                     .sort((a, b) => this.featureOrder.get(a.id)! - this.featureOrder.get(b.id)!);
-                pending = this.previewSvg({ ...project, features }, tile, solo)
-                    .then(svg => this.decode(svg, size))
+                pending = this.previewSvg(prefix, { ...project, features }, tile, solo)
+                    .then(svg => this.decode(svg, size, generation))
                     .then(image => {
                         if (!this.disposed && this.projectId === project.projectId) {
-                            this.cache.set(key, { image, bytes: size * size * 4, lastUsed: ++this.clock });
-                            this.cacheBytes += size * size * 4;
+                            this.setCachedRaster(key, {
+                                image,
+                                size,
+                                bytes: size * size * 4,
+                                lastUsed: ++this.clock,
+                                prefix,
+                            });
                             this.prune();
                         }
                         return image;
@@ -231,12 +359,14 @@ export class TileRenderer {
                 const image = await pending;
                 if (shouldPaint) paint(tile, image);
             } catch (error) {
-                if (!this.disposed) throw error;
+                if (!this.disposed && generation === this.generation && !isAbortError(error)) throw error;
             }
         };
-        const uncached: Tile[] = [];
+
+        const immediate: Tile[] = [];
+        const deferred: Tile[] = [];
         for (const tile of visible) {
-            const prefix = `${project.projectId}:${tileKey(tile)}:${this.tileVersions.get(tileKey(tile))}:${solo ?? ''}:${exclusion}:`;
+            const prefix = prefixFor(tile);
             const key = `${prefix}${size}`,
                 existing = this.cache.get(key);
             if (existing) {
@@ -244,25 +374,30 @@ export class TileRenderer {
                 paint(tile, existing.image);
                 continue;
             }
-            const fallback = [...this.cache.entries()].find(([k]) => k.startsWith(prefix));
+            const fallback = this.findFallback(prefix, size);
             if (fallback) {
-                fallback[1].lastUsed = ++this.clock;
-                paint(tile, fallback[1].image);
+                fallback.lastUsed = ++this.clock;
+                paint(tile, fallback.image);
+                deferred.push(tile);
+            } else {
+                immediate.push(tile);
             }
-            uncached.push(tile);
         }
-        if (uncached.length) {
+
+        const runBatch = async (tiles: Tile[]) => {
             let cursor = 0;
-            const concurrency = Math.min(4, uncached.length);
+            const concurrency = Math.min(4, tiles.length);
             const runNext = async () => {
-                while (cursor < uncached.length && !this.disposed && generation === this.generation) {
-                    const tile = uncached[cursor++];
+                while (cursor < tiles.length && !this.disposed && generation === this.generation) {
+                    const tile = tiles[cursor++];
                     await load(tile, true, true);
                 }
             };
             await Promise.all(Array.from({ length: concurrency }, runNext));
-        }
-        if (!this.disposed && generation === this.generation) {
+        };
+
+        const startPrefetch = () => {
+            if (this.disposed || generation !== this.generation) return;
             const near = {
                 minX: viewport.minX - 256,
                 minY: viewport.minY - 256,
@@ -271,14 +406,7 @@ export class TileRenderer {
             };
             const visibleSet = new Set(visible.map(tileKey));
             const prefetch = project.tiles.filter(
-                t =>
-                    !visibleSet.has(tileKey(t)) &&
-                    intersectsBounds(near, {
-                        minX: t.x * 256,
-                        minY: t.y * 256,
-                        maxX: (t.x + 1) * 256,
-                        maxY: (t.y + 1) * 256,
-                    })
+                t => !visibleSet.has(tileKey(t)) && intersectsBounds(near, tileBounds(t))
             );
             // Visible work completes first. At most two prefetches are in flight and a new view stops the rest.
             const prefetchNext = async () => {
@@ -292,11 +420,36 @@ export class TileRenderer {
                 }
             };
             void Promise.all([prefetchNext(), prefetchNext()]);
+        };
+
+        if (immediate.length) await runBatch(immediate);
+        if (deferred.length) {
+            if (!this.disposed && generation === this.generation) {
+                this.debounceTimer = setTimeout(() => {
+                    this.debounceTimer = undefined;
+                    if (this.disposed || generation !== this.generation) return;
+                    void runBatch(deferred)
+                        .then(startPrefetch)
+                        .catch(() => undefined);
+                }, FALLBACK_REFINE_DELAY_MS);
+            }
+        } else {
+            startPrefetch();
         }
     }
 
-    private previewSvg(project: Project, tile: Tile, solo?: string | null): Promise<string> {
-        if (!this.worker) {
+    private previewSvg(prefix: string, project: Project, tile: Tile, solo?: string | null): Promise<string> {
+        const cached = this.svgCache.get(prefix);
+        if (cached) {
+            cached.lastUsed = ++this.clock;
+            return Promise.resolve(cached.svg);
+        }
+        const projectId = project.projectId;
+        const store = (svg: string) => {
+            if (!this.disposed && this.projectId === projectId) this.setCachedSvg(prefix, svg);
+            return svg;
+        };
+        if (!this.workers.length) {
             return new Promise<string>((resolve, reject) => {
                 setTimeout(() => {
                     if (this.disposed) {
@@ -304,35 +457,48 @@ export class TileRenderer {
                         return;
                     }
                     try {
-                        resolve(generateTileSvg(project, tile, { solo, styled: true }));
+                        resolve(store(generateTileSvg(project, tile, { solo, styled: true })));
                     } catch (error) {
                         reject(error);
                     }
                 }, 0);
             });
         }
+        let slot = this.workers[0];
+        for (let i = 1; i < this.workers.length; i++) {
+            if (this.workers[i].pending.size < slot.pending.size) slot = this.workers[i];
+        }
         return new Promise<string>((resolve, reject) => {
             const id = ++this.workerSequence;
-            this.workerPending.set(id, { resolve, reject });
+            slot.pending.set(id, { resolve, reject });
             try {
-                this.worker!.postMessage({ id, project, tile, solo });
+                slot.worker.postMessage({ id, project, tile, solo });
             } catch (error) {
-                this.workerPending.delete(id);
+                slot.pending.delete(id);
                 reject(error);
             }
-        }).catch(() => generateTileSvg(project, tile, { solo, styled: true }));
+        })
+            .then(store)
+            .catch(error => {
+                if (this.disposed || isAbortError(error)) throw error;
+                return store(generateTileSvg(project, tile, { solo, styled: true }));
+            });
     }
 
-    private decode(svg: string, size: number) {
+    private decode(svg: string, size: number, generation: number) {
         if (this.disposed) return Promise.reject<HTMLImageElement>(new DOMException('Renderer disposed', 'AbortError'));
         return new Promise<HTMLImageElement>((resolve, reject) => {
-            this.queue.push({ svg, size, resolve, reject });
+            this.queue.push({ svg, size, generation, resolve, reject });
             this.pump();
         });
     }
     private pump() {
         while (!this.disposed && this.activeDecodes < 2 && this.queue.length) {
             const task = this.queue.shift()!;
+            if (task.generation !== this.generation) {
+                task.reject(new DOMException('Stale tile decode', 'AbortError'));
+                continue;
+            }
             this.activeDecodes++;
             const image = new Image(task.size, task.size),
                 sized = task.svg.replace('<svg ', `<svg width="${task.size}" height="${task.size}" `),
@@ -358,23 +524,27 @@ export class TileRenderer {
     private prune() {
         if (this.cacheBytes <= this.maxBytes) return;
         const oldest = [...this.cache.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed);
-        for (const [key, value] of oldest) {
+        for (const [key] of oldest) {
             if (this.cacheBytes <= this.maxBytes) break;
-            this.cache.delete(key);
-            this.cacheBytes -= value.bytes;
+            this.deleteCachedRaster(key);
         }
     }
     dispose() {
         this.disposed = true;
         this.generation++;
-        this.cache.clear();
-        this.cacheBytes = 0;
+        if (this.debounceTimer !== undefined) {
+            clearTimeout(this.debounceTimer);
+            this.debounceTimer = undefined;
+        }
+        this.clearCaches();
         const error = new DOMException('Renderer disposed', 'AbortError');
         for (const task of this.queue) task.reject(error);
         this.queue = [];
-        for (const request of this.workerPending.values()) request.reject(error);
-        this.workerPending.clear();
-        this.worker?.terminate();
-        this.worker = undefined;
+        for (const slot of this.workers) {
+            for (const request of slot.pending.values()) request.reject(error);
+            slot.pending.clear();
+            slot.worker.terminate();
+        }
+        this.workers = [];
     }
 }

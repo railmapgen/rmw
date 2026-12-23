@@ -116,7 +116,8 @@ export function generateTileSvg(project: Project, tile: Tile, options: TileSvgOp
     const candidates = sortedFeatures(project, options.solo).filter(f =>
         intersectsBounds(featureRenderBounds(f), bounds)
     );
-    const markup = renderFeaturesMarkup(candidates, offset, bounds);
+    // Live canvas previews rely on SVG viewBox clipping, avoiding expensive JS polygon-clipping on every tile.
+    const markup = renderFeaturesMarkup(candidates, offset, options.styled ? undefined : bounds);
     const preview = options.styled ? ' class="rmp-map-tile" data-level="zoomed"' : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" data-z="13" data-x="${tile.x}" data-y="${tile.y}"${preview}>${options.styled ? `<style>${PREVIEW_STYLE_CSS}</style>` : ''}${markup}</svg>`;
 }

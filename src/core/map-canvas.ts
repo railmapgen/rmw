@@ -401,3 +401,93 @@ export function keyboardPanView(view: View, keys: ReadonlySet<string>, pixels: n
     const distance = pixels / (view.scale * Math.hypot(x, y));
     return { ...view, x: view.x + x * distance, y: view.y + y * distance };
 }
+
+export type WheelGestureKind = 'pinch-zoom' | 'trackpad-pan' | 'wheel-zoom';
+
+export interface WheelGestureInput {
+    deltaX: number;
+    deltaY: number;
+    deltaMode: number;
+    ctrlKey: boolean;
+    metaKey: boolean;
+}
+
+export const TRACKPAD_PAN_LOCK_MS = 180;
+const MIN_VIEW_SCALE = 0.04;
+const MAX_VIEW_SCALE = 32;
+
+const normalizeWheelDelta = (delta: number, deltaMode: number) =>
+    deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * 100 : delta;
+
+/**
+ * Classifies wheel events across trackpad pinch-zoom (ctrl/meta + wheel),
+ * trackpad two-finger pan (horizontal delta, fine pixel deltas, or within the
+ * active pan lock window), and discrete mouse-wheel zoom.
+ */
+export function classifyWheelGesture(event: WheelGestureInput, lastPanAt: number, now: number): WheelGestureKind {
+    if (event.ctrlKey || event.metaKey) return 'pinch-zoom';
+    if (event.deltaX !== 0) return 'trackpad-pan';
+    if (
+        event.deltaMode === 0 &&
+        (!Number.isInteger(event.deltaY) || (Math.abs(event.deltaY) > 0 && Math.abs(event.deltaY) < 40))
+    ) {
+        return 'trackpad-pan';
+    }
+    if (now - lastPanAt < TRACKPAD_PAN_LOCK_MS) return 'trackpad-pan';
+    return 'wheel-zoom';
+}
+
+export function applyWheelGesture(
+    view: View,
+    gesture: WheelGestureKind,
+    event: WheelGestureInput,
+    pointer: Point,
+    viewportSize: { width: number; height: number }
+): View {
+    if (gesture === 'trackpad-pan') {
+        const dx = normalizeWheelDelta(event.deltaX, event.deltaMode);
+        const dy = normalizeWheelDelta(event.deltaY, event.deltaMode);
+        return {
+            ...view,
+            x: view.x + dx / view.scale,
+            y: view.y + dy / view.scale,
+        };
+    }
+    const isTrackpadPinch = gesture === 'pinch-zoom' && event.deltaMode === 0 && event.ctrlKey;
+    const rawDelta = normalizeWheelDelta(event.deltaY, event.deltaMode);
+    const delta = isTrackpadPinch ? Math.max(-60, Math.min(60, rawDelta)) : rawDelta;
+    const sensitivity = isTrackpadPinch ? 0.01 : 0.0015;
+    const scale = Math.min(MAX_VIEW_SCALE, Math.max(MIN_VIEW_SCALE, view.scale * Math.exp(-delta * sensitivity)));
+    const worldX = (pointer.x - viewportSize.width / 2) / view.scale + view.x;
+    const worldY = (pointer.y - viewportSize.height / 2) / view.scale + view.y;
+    return {
+        x: worldX - (pointer.x - viewportSize.width / 2) / scale,
+        y: worldY - (pointer.y - viewportSize.height / 2) / scale,
+        scale,
+    };
+}
+
+export function computePinchView(
+    initial: { a: Point; b: Point; view: View },
+    a: Point,
+    b: Point,
+    viewportSize: { width: number; height: number }
+): View {
+    const startDistance = Math.max(16, Math.hypot(initial.a.x - initial.b.x, initial.a.y - initial.b.y));
+    const currentDistance = Math.hypot(a.x - b.x, a.y - b.y);
+    const scale = Math.min(
+        MAX_VIEW_SCALE,
+        Math.max(MIN_VIEW_SCALE, (initial.view.scale * currentDistance) / startDistance)
+    );
+    const fromX = (initial.a.x + initial.b.x) / 2;
+    const fromY = (initial.a.y + initial.b.y) / 2;
+    const toX = (a.x + b.x) / 2;
+    const toY = (a.y + b.y) / 2;
+    const centerX = (fromX - viewportSize.width / 2) / initial.view.scale + initial.view.x;
+    const centerY = (fromY - viewportSize.height / 2) / initial.view.scale + initial.view.y;
+    return {
+        x: centerX - (toX - viewportSize.width / 2) / scale,
+        y: centerY - (toY - viewportSize.height / 2) / scale,
+        scale,
+    };
+}

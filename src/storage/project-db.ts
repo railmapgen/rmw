@@ -160,13 +160,24 @@ export class ProjectDB {
         );
     }
 
-    saveProject(project: Project, expectedVersion?: number, requireExisting = false): Promise<void> {
+    saveProject(
+        project: Project,
+        expectedVersion?: number,
+        requireExisting = false,
+        options?: { immutable?: boolean }
+    ): Promise<void> {
         // Capture the submitted edit now, even when another operation is queued.
+        // Callers passing structurally shared immutable snapshots (e.g. Immer output)
+        // can skip the synchronous main-thread structuredClone.
         let snapshot: Project;
-        try {
-            snapshot = structuredClone(project);
-        } catch (error) {
-            return Promise.reject(error);
+        if (options?.immutable) {
+            snapshot = project;
+        } else {
+            try {
+                snapshot = structuredClone(project);
+            } catch (error) {
+                return Promise.reject(error);
+            }
         }
         return this.serial(() =>
             this.transaction<void>([DOCUMENTS, PROJECTS, RECOVERY], 'readwrite', (tx, _setResult, abort) => {

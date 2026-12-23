@@ -219,4 +219,25 @@ describe('useEditor persistence and history', () => {
         expect(result.current.status).toBe('saved');
         expect(result.current.saveError).toBe('');
     });
+
+    it('decouples setView from project state, contentVersion, and full document saves', async () => {
+        const { result } = renderHook(() => useEditor(), { wrapper });
+        await flush();
+        await act(async () => {
+            await result.current.save();
+        });
+        expect(storage.saveProject).toHaveBeenCalledTimes(1);
+        const beforeProject = result.current.project;
+        const nextView = { x: beforeProject.view.x + 120, y: beforeProject.view.y - 40, scale: 3 };
+        act(() => {
+            result.current.setView(nextView);
+        });
+        expect(result.current.view).toEqual(nextView);
+        expect(result.current.project).toBe(beforeProject);
+        expect(result.current.project.contentVersion).toBe(beforeProject.contentVersion);
+        expect(result.current.status).toBe('saved');
+        await advance(1000);
+        expect(storage.saveProject).toHaveBeenCalledTimes(1);
+        expect(storage.setSetting).toHaveBeenCalledWith(`view:${beforeProject.projectId}`, nextView);
+    });
 });
