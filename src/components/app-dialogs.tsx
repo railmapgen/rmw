@@ -94,6 +94,7 @@ export function AppDialogs({
                     onCommit={commit}
                     onClose={() => onChange(null)}
                     onOpenExpand={() => onChange('land')}
+                    onNotify={notify}
                 />
             )}
             {dialog === 'help' && (

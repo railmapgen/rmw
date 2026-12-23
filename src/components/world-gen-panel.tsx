@@ -39,6 +39,7 @@ interface Props {
     onCommit: (change: (draft: Project) => void) => void;
     onClose: () => void;
     onOpenExpand?: () => void;
+    onNotify?: (message: string) => void;
 }
 
 const settingsKey = (projectId: string) => `worldGen.${projectId}`;
@@ -76,7 +77,7 @@ function previewGrid(blocks: readonly Tile[]) {
     return { minX, maxX, minY, maxY, columns, rows, cell, width: columns * cell, height: rows * cell };
 }
 
-export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Props) {
+export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand, onNotify }: Props) {
     const { t, i18n } = useTranslation();
     const activeLanguage = resolveLanguage(i18n.resolvedLanguage ?? i18n.language);
 
@@ -110,6 +111,10 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
     const mountedRef = useRef(true);
     const abortRef = useRef<AbortController | null>(null);
     const savedStyleRef = useRef<WorldGenStyle | null>(null);
+    const notifyRef = useRef(onNotify);
+    notifyRef.current = onNotify;
+    const tRef = useRef(t);
+    tRef.current = t;
     const initialBlocksRef = useRef({ blocks, blankKeys });
     initialBlocksRef.current = { blocks, blankKeys };
     const grid = useMemo(() => previewGrid(blocks), [blocks]);
@@ -185,7 +190,7 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
         });
     }, [blockKeys, blankBlocks, blocks]);
 
-    // Lazy-load the localized 100-item name pool for the current UI language.
+    // Lazy-load the localized name pool for the current UI language.
     useEffect(() => {
         let active = true;
         setNamePool(null);
@@ -193,7 +198,10 @@ export function WorldGenPanel({ project, onCommit, onClose, onOpenExpand }: Prop
             .then(pool => {
                 if (active) setNamePool(pool);
             })
-            .catch(error => console.error('Unable to load world-gen name pool', error));
+            .catch(error => {
+                console.error('Unable to load world-gen name pool', error);
+                if (active) notifyRef.current?.(tRef.current('worldGen.namePoolError'));
+            });
         return () => {
             active = false;
         };

@@ -259,6 +259,7 @@
         "regenerate": "重新生成所選地塊",
         "regenerateConfirm": "所選範圍包含已有內容的地塊，確定要替換這些地塊內的現有要素嗎？",
         "noSelection": "請至少選擇一個地塊。",
-        "loadingPreview": "正在載入地塊預覽…"
+        "loadingPreview": "正在載入地塊預覽…",
+        "namePoolError": "名稱詞庫載入失敗，請檢查網路後重新開啟面板重試。"
     }
 }

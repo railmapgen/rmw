@@ -1,6 +1,19 @@
 import { resolveLanguage, type SupportedLanguage } from '../../i18n/languages';
 import type { Rng } from './prng';
 import type { NameBucket, NamePool, RawNamePool } from './types';
+import enUrl from './data/names-en.json?url';
+import jaUrl from './data/names-ja.json?url';
+import koUrl from './data/names-ko.json?url';
+import zhHansUrl from './data/names-zh-Hans.json?url';
+import zhHantUrl from './data/names-zh-Hant.json?url';
+
+const NAME_POOL_URLS: Record<SupportedLanguage, string> = {
+    'zh-Hans': zhHansUrl,
+    'zh-Hant': zhHantUrl,
+    en: enUrl,
+    ja: jaUrl,
+    ko: koUrl,
+};
 
 const cache = new Map<SupportedLanguage, Promise<NamePool>>();
 
@@ -24,35 +37,43 @@ function parseNamePool(raw: RawNamePool): NamePool {
     };
 }
 
-/** Lazy-loads the localized name pool chunk for the current UI language. */
+async function fetchNamePoolJson(lang: SupportedLanguage): Promise<RawNamePool> {
+    const url = NAME_POOL_URLS[lang];
+    try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+        return (await res.json()) as RawNamePool;
+    } catch (error) {
+        // Vitest runs without an HTTP server for Vite `?url` asset paths; fall back to direct JSON import there.
+        if (import.meta.env.MODE === 'test') {
+            switch (lang) {
+                case 'zh-Hans':
+                    return (await import('./data/names-zh-Hans.json')).default;
+                case 'zh-Hant':
+                    return (await import('./data/names-zh-Hant.json')).default;
+                case 'ja':
+                    return (await import('./data/names-ja.json')).default;
+                case 'ko':
+                    return (await import('./data/names-ko.json')).default;
+                default:
+                    return (await import('./data/names-en.json')).default;
+            }
+        }
+        throw error;
+    }
+}
+
+/** Lazy-loads the localized name pool JSON asset (content-hashed via Vite `?url`) for the current UI language. */
 export function loadNamePool(language: string): Promise<NamePool> {
     const lang = resolveLanguage(language);
     const cached = cache.get(lang);
     if (cached) return cached;
-    const promise = (async () => {
-        let mod: { RAW_NAME_POOL: RawNamePool };
-        switch (lang) {
-            case 'zh-Hans':
-                mod = await import('./data/names-zh-Hans');
-                break;
-            case 'zh-Hant':
-                mod = await import('./data/names-zh-Hant');
-                break;
-            case 'ja':
-                mod = await import('./data/names-ja');
-                break;
-            case 'ko':
-                mod = await import('./data/names-ko');
-                break;
-            default:
-                mod = await import('./data/names-en');
-                break;
-        }
-        return parseNamePool(mod.RAW_NAME_POOL);
-    })().catch(error => {
-        cache.delete(lang);
-        throw error;
-    });
+    const promise = fetchNamePoolJson(lang)
+        .then(parseNamePool)
+        .catch(error => {
+            cache.delete(lang);
+            throw error;
+        });
     cache.set(lang, promise);
     return promise;
 }

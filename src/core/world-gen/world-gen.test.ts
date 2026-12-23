@@ -66,8 +66,8 @@ function orthogonalRoadBalancePct(project: Project): number {
     return ((total - maxW) / total) * 100;
 }
 
-describe('five-language world-gen name pools (100 names each, zero highway numbers)', () => {
-    it.each(SUPPORTED_LANGUAGES)('%s has 100 unique non-empty names and zero road route numbers', async lang => {
+describe('five-language world-gen name pools (10,000 names each, zero highway numbers)', () => {
+    it.each(SUPPORTED_LANGUAGES)('%s has 10,000 unique non-empty names and zero road route numbers', async lang => {
         const pool = await loadNamePool(lang);
         const placeNames = [
             ...pool.urban,
@@ -78,11 +78,11 @@ describe('five-language world-gen name pools (100 names each, zero highway numbe
             ...pool.park,
         ];
         const roadNames = [...pool.expressway, ...pool.arterial, ...pool.collector];
-        expect(placeNames).toHaveLength(50);
-        expect(roadNames).toHaveLength(50);
+        expect(placeNames).toHaveLength(5000);
+        expect(roadNames).toHaveLength(5000);
 
         const all = [...placeNames, ...roadNames];
-        expect(new Set(all).size).toBe(100);
+        expect(new Set(all).size).toBe(10000);
         for (const name of all) {
             expect(name.trim().length).toBeGreaterThan(0);
         }

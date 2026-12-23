@@ -259,6 +259,7 @@
         "regenerate": "重新生成所选地块",
         "regenerateConfirm": "所选范围包含已有内容的地块，确定要替换这些地块内的现有要素吗？",
         "noSelection": "请至少选择一个地块。",
-        "loadingPreview": "正在加载地块预览…"
+        "loadingPreview": "正在加载地块预览…",
+        "namePoolError": "名称词库加载失败，请检查网络后重新打开面板重试。"
     }
 }
