@@ -83,6 +83,7 @@ vi.mock('../use-editor', () => ({
 vi.mock('@railmapgen/rmg-runtime', () => ({
     default: {
         onLanguageChange: vi.fn(),
+        getColourMode: () => 'system',
         getEnv: () => 'DEV',
         getAppVersion: () => 'test',
     },
