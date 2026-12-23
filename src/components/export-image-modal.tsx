@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import { Alert, Anchor, Button, Checkbox, Divider, Group, Modal, Select, Stack, Switch, Text } from '@mantine/core';
 import { RMLabelledSegmentedControl, RMSection, RMSectionBody } from '@railmapgen/mantine-components';
 import { Trans, useTranslation } from 'react-i18next';
 import { FiAlertCircle, FiExternalLink } from 'react-icons/fi';
 import { useAccount } from '../account/account-context';
-import { checkIsTauri } from '../constants/server';
 import type { Project } from '../core/model';
 import { calculateProjectExportBounds, getRmwWatermarkUrl, type SvgExportVersion } from '../render/export-image';
 import { getExportCanvasSize, testExportCanvasSize } from '../util/export-canvas';
@@ -35,7 +35,7 @@ export default function ExportImageModal({
     const {
         activeSubscriptions: { RMP_EXPORT },
     } = useAccount();
-    const isTauri = isTauriOverride ?? checkIsTauri();
+    const isTauri = isTauriOverride ?? rmgRuntime.isTauri();
 
     const [format, setFormat] = useState<'png' | 'svg'>('png');
     const [svgVersion, setSvgVersion] = useState<SvgExportVersion>(2);

@@ -1,6 +1,6 @@
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import { projectExportName } from '../core/app-root';
 import type { Project } from '../core/model';
-import { checkIsTauri } from '../constants/server';
 import { download } from '../package-client';
 import { buildExportSvg, type SvgExportVersion } from '../render/export-image';
 import { getExportCanvasSize } from './export-canvas';
@@ -32,14 +32,25 @@ export function getTauriDownloadUrl(): string {
     return `${baseUrl}/tauri-${tag}/Rail.Map.Toolkit_${ver}_${suffix}`;
 }
 
-interface TauriCore {
-    invoke: (command: string, payload: Record<string, unknown>) => Promise<unknown>;
-}
-
 interface TauriWindow extends Window {
     __TAURI__?: {
-        core?: TauriCore;
+        core?: {
+            invoke?: (command: string, payload: Record<string, unknown>) => Promise<unknown>;
+        };
     };
+}
+
+function getTauriInvoke(): ((command: string, payload: Record<string, unknown>) => Promise<unknown>) | undefined {
+    const targets: Array<() => Window | null> = [() => window, () => window.top, () => window.parent];
+    for (const getTarget of targets) {
+        try {
+            const invoke = (getTarget() as TauriWindow | null)?.__TAURI__?.core?.invoke;
+            if (typeof invoke === 'function') return (command, payload) => invoke(command, payload);
+        } catch {
+            // Ignore cross-origin frame access and check the next candidate.
+        }
+    }
+    return undefined;
 }
 
 export function svgToDataUrl(svgString: string): string {
@@ -72,7 +83,7 @@ export async function exportMapImage({
     isSystemFontsOnly,
     includeWatermark,
     appName,
-    isTauri = checkIsTauri(),
+    isTauri = rmgRuntime.isTauri(),
 }: ExportMapImageParams): Promise<void> {
     const { svgString, bounds } = buildExportSvg(project, {
         svgVersion: format === 'svg' ? svgVersion : 2,
@@ -89,9 +100,9 @@ export async function exportMapImage({
 
     // Always use Tauri/resvg on desktop as macOS WebView has download saving issues (tauri-apps/tauri#4633).
     if (isTauri) {
-        const tauriCore = (window.parent as TauriWindow).__TAURI__?.core;
-        if (!tauriCore) throw new Error('Tauri core API is unavailable.');
-        await tauriCore.invoke('render_image', {
+        const invoke = getTauriInvoke();
+        if (!invoke) throw new Error('Tauri core API is unavailable.');
+        await invoke('render_image', {
             svgString,
             scale,
             isTransparent,

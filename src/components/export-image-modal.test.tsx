@@ -3,6 +3,7 @@ import { setupTest } from '@railmapgen/mantine-components/utils';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import { AccountProvider } from '../account/account-context';
 import { defaultActiveSubscriptions, type AccountState } from '../account/account-sync';
 import { createProject } from '../core/model';
@@ -41,6 +42,7 @@ vi.hoisted(() => {
 vi.mock('@railmapgen/rmg-runtime', () => ({
     default: {
         isStandaloneWindow: () => false,
+        isTauri: vi.fn().mockReturnValue(false),
         postEvent: vi.fn(),
         getColourMode: () => 'light',
         onColourModeChange: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock('react-i18next', () => ({
 
 beforeAll(() => setupTest());
 beforeEach(() => {
+    vi.mocked(rmgRuntime.isTauri).mockReset().mockReturnValue(false);
     vi.mocked(testExportCanvasSize).mockReset().mockResolvedValue(true);
     vi.mocked(exportMapImage).mockReset().mockResolvedValue(undefined);
 });
@@ -70,7 +73,7 @@ afterEach(() => cleanup());
 describe('ExportImageModal', () => {
     const renderModal = ({
         account = { state: 'free', activeSubscriptions: defaultActiveSubscriptions, token: undefined },
-        isTauriOverride = false,
+        isTauriOverride,
         onNotify = vi.fn(),
     }: {
         account?: AccountState;
@@ -86,7 +89,7 @@ describe('ExportImageModal', () => {
                         onClose={vi.fn()}
                         project={project}
                         onNotify={onNotify}
-                        isTauriOverride={isTauriOverride}
+                        {...(isTauriOverride === undefined ? {} : { isTauriOverride })}
                     />
                 </AccountProvider>
             </MantineProvider>
@@ -192,6 +195,27 @@ describe('ExportImageModal', () => {
         const button = document.querySelector<HTMLButtonElement>('#rmw_download_image_button')!;
         expect(button).toBeEnabled();
         fireEvent.click(button);
+        await waitFor(() => expect(exportMapImage).toHaveBeenCalledWith(expect.objectContaining({ isTauri: true })));
+    });
+
+    it('uses runtime Tauri detection to allow oversized PNG export for subscribers', async () => {
+        vi.mocked(rmgRuntime.isTauri).mockReturnValue(true);
+        vi.mocked(testExportCanvasSize).mockResolvedValue(false);
+        const account: AccountState = {
+            state: 'subscriber',
+            activeSubscriptions: { RMP_CLOUD: false, RMP_EXPORT: true },
+            token: 'tok',
+        };
+
+        renderModal({ account });
+        await waitFor(() => expect(testExportCanvasSize).toHaveBeenCalled());
+        expect(rmgRuntime.isTauri).toHaveBeenCalled();
+
+        fireEvent.click(document.querySelector<HTMLInputElement>('#rmw_agree_terms')!);
+        const button = document.querySelector<HTMLButtonElement>('#rmw_download_image_button')!;
+        await waitFor(() => expect(button).toBeEnabled());
+        fireEvent.click(button);
+
         await waitFor(() => expect(exportMapImage).toHaveBeenCalledWith(expect.objectContaining({ isTauri: true })));
     });
 
