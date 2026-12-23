@@ -221,5 +221,44 @@
         "imageTooBig": "이미지가 너무 커서 브라우저에서 생성할 수 없습니다!",
         "confirm": "다운로드",
         "done": "이미지를 내보냈습니다"
+    },
+    "worldGen": {
+        "title": "월드 생성",
+        "openPanel": "월드 생성으로…",
+        "openExpand": "구획 확장",
+        "intro": "구획을 선택하여 시드 기반으로 지형, 수계 및 선택적 도로·건물을 생성합니다. 구획을 확장한 뒤 빈 구획에 이어서 생성할 수 있습니다.",
+        "style": "지형 스타일",
+        "styles": {
+            "plain": "평원",
+            "mountain": "산지",
+            "hills": "구릉",
+            "coastal": "해안",
+            "island": "섬",
+            "fjord": "피오르드"
+        },
+        "seed": "랜덤 시드",
+        "randomizeSeed": "시드 무작위 변경",
+        "densityExtreme": "매우 높음",
+        "coreSize": "도심 코어 크기",
+        "coreSizes": {
+            "small": "소",
+            "medium": "중",
+            "large": "대",
+            "huge": "극대"
+        },
+        "options": "포함 항목",
+        "includeRoads": "도로 포함",
+        "includeBuildings": "건물 포함",
+        "selectBlank": "빈 구획만 ({{count}})",
+        "selectAll": "전체 선택 ({{count}})",
+        "selectedSummary": "{{total}}개 중 {{count}}개 구획 선택됨",
+        "blankBadge": "빈 구획",
+        "populatedBadge": "생성됨",
+        "generate": "선택 구획 생성",
+        "continueGenerate": "이어서 생성",
+        "regenerate": "선택 구획 다시 생성",
+        "regenerateConfirm": "선택한 구획 중 일부에 이미 요소가 있습니다. 해당 구획의 기존 요소를 교체할까요?",
+        "noSelection": "최소 하나의 구획을 선택하세요.",
+        "loadingPreview": "구획 미리보기 불러오는 중…"
     }
 }

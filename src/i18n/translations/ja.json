@@ -221,5 +221,44 @@
         "imageTooBig": "画像が大きすぎてブラウザで生成できません！",
         "confirm": "ダウンロード",
         "done": "画像をエクスポートしました"
+    },
+    "worldGen": {
+        "title": "ワールド生成",
+        "openPanel": "ワールド生成へ…",
+        "openExpand": "区画を拡張",
+        "intro": "区画を選択し、シード値から地形・水系と任意の道路・建物を自動生成します。拡張後の空白区画はここから続きを生成できます。",
+        "style": "地形スタイル",
+        "styles": {
+            "plain": "平野",
+            "mountain": "山地",
+            "hills": "丘陵",
+            "coastal": "沿岸",
+            "island": "島嶼",
+            "fjord": "フィヨルド"
+        },
+        "seed": "シード値",
+        "randomizeSeed": "シードをランダム化",
+        "densityExtreme": "極高",
+        "coreSize": "都市コアの大きさ",
+        "coreSizes": {
+            "small": "小",
+            "medium": "中",
+            "large": "大",
+            "huge": "極大"
+        },
+        "options": "生成オプション",
+        "includeRoads": "道路を含める",
+        "includeBuildings": "建物を含める",
+        "selectBlank": "空白のみ（{{count}}）",
+        "selectAll": "すべて選択（{{count}}）",
+        "selectedSummary": "{{total}} 区画中 {{count}} 区画を選択",
+        "blankBadge": "空白",
+        "populatedBadge": "作成済",
+        "generate": "選択区画を生成",
+        "continueGenerate": "続きを生成",
+        "regenerate": "選択区画を再生成",
+        "regenerateConfirm": "選択した区画の一部に既存の要素があります。これらの区画内の要素を置き換えますか？",
+        "noSelection": "少なくとも1つの区画を選択してください。",
+        "loadingPreview": "区画プレビューを読み込み中…"
     }
 }

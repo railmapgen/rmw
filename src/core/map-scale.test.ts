@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapScale, metersPerWorldUnit } from './map-scale';
+import { blocksDimensionsKm, formatDimensionsKm, mapScale, metersPerWorldUnit } from './map-scale';
 import { DATA_ZOOM, TILE_SIZE, type View } from './model';
 
 const worldSize = TILE_SIZE * 2 ** DATA_ZOOM;
@@ -65,5 +65,23 @@ describe('map scale ground distances', () => {
                     const leading = scale.meters / 10 ** Math.floor(Math.log10(scale.meters));
                     expect([1, 2, 5].some(value => Math.abs(leading - value) < 1e-10)).toBe(true);
                 }
+    });
+
+    it('computes and formats outer bounding real-world dimensions for land blocks', () => {
+        expect(blocksDimensionsKm([])).toEqual({ widthKm: 0, heightKm: 0 });
+        expect(formatDimensionsKm([])).toBe('');
+
+        const single = blocksDimensionsKm([{ x: 0, y: 0 }]);
+        expect(single.widthKm).toBeCloseTo(12.6, 1);
+        expect(single.heightKm).toBeCloseTo(12.6, 1);
+        expect(formatDimensionsKm([{ x: 0, y: 0 }])).toBe(
+            `${single.widthKm.toFixed(1)} × ${single.heightKm.toFixed(1)} km`
+        );
+
+        const twoByOne = blocksDimensionsKm([
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+        ]);
+        expect(twoByOne.widthKm).toBeCloseTo(twoByOne.heightKm * 2, 6);
     });
 });

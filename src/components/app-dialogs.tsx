@@ -6,8 +6,9 @@ import { createProject, type Project } from '../core/model';
 import type { ProjectSummary } from '../storage/project-db';
 import { db } from '../use-editor';
 import { LandPanel } from './land-panel';
+import { WorldGenPanel } from './world-gen-panel';
 
-export type AppDialog = 'projects' | 'land' | 'help' | 'new' | 'info' | null;
+export type AppDialog = 'projects' | 'land' | 'generate' | 'help' | 'new' | 'info' | null;
 
 const helpRows = [
     ['bezier', 'bezier'],
@@ -62,16 +63,39 @@ export function AppDialogs({
                     ? 'projectLibrary'
                     : dialog === 'land'
                       ? 'expand'
-                      : dialog === 'new'
-                        ? 'newProject'
-                        : dialog === 'info'
-                          ? 'projectInfo'
-                          : 'help'
+                      : dialog === 'generate'
+                        ? 'worldGen.title'
+                        : dialog === 'new'
+                          ? 'newProject'
+                          : dialog === 'info'
+                            ? 'projectInfo'
+                            : 'help'
             )}
-            size={dialog === 'land' ? 'xl' : dialog === 'projects' || dialog === 'help' ? 'lg' : 'md'}
+            size={
+                dialog === 'land' || dialog === 'generate'
+                    ? 'xl'
+                    : dialog === 'projects' || dialog === 'help'
+                      ? 'lg'
+                      : 'md'
+            }
             centered
         >
-            {dialog === 'land' && <LandPanel project={project} onCommit={commit} onClose={() => onChange(null)} />}
+            {dialog === 'land' && (
+                <LandPanel
+                    project={project}
+                    onCommit={commit}
+                    onClose={() => onChange(null)}
+                    onOpenGenerator={() => onChange('generate')}
+                />
+            )}
+            {dialog === 'generate' && (
+                <WorldGenPanel
+                    project={project}
+                    onCommit={commit}
+                    onClose={() => onChange(null)}
+                    onOpenExpand={() => onChange('land')}
+                />
+            )}
             {dialog === 'help' && (
                 <div className="help-content">
                     <div className="help-heading">

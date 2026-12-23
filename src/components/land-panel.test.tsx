@@ -11,6 +11,7 @@ import {
     tileKey,
     type Project,
 } from '../core/model';
+import { formatDimensionsKm } from '../core/map-scale';
 import { LandPanel } from './land-panel';
 
 const { draw } = vi.hoisted(() => ({ draw: vi.fn(() => Promise.resolve()) }));
@@ -56,6 +57,7 @@ describe('world expansion in map blocks', () => {
     it('shows one initial block and renders its nine tiles in one preview cell', () => {
         const panel = setup();
         expect(panel.getByText('1 tiles')).toBeInTheDocument();
+        expect(panel.container.querySelector('.land-footer')).toHaveTextContent(formatDimensionsKm([{ x: 0, y: 0 }]));
         expect(panel.container.querySelectorAll('.land-cell.owned')).toHaveLength(1);
         expect(panel.container.querySelectorAll('.land-cell.available')).toHaveLength(4);
         expect(panel.container.querySelector('.land-footer')).not.toHaveTextContent('256');

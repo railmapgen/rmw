@@ -221,5 +221,44 @@
         "imageTooBig": "圖像太大，您的瀏覽器無法生成！",
         "confirm": "下載",
         "done": "圖片已匯出"
+    },
+    "worldGen": {
+        "title": "生成世界",
+        "openPanel": "前往生成世界…",
+        "openExpand": "擴展地塊",
+        "intro": "選擇需要生成的地塊，基於隨機種子自動構造地形水系，並可選擇連帶道路或建築。二次擴展地塊後可在此手動續生成。",
+        "style": "地形風格",
+        "styles": {
+            "plain": "平原",
+            "mountain": "山地",
+            "hills": "丘陵",
+            "coastal": "海濱",
+            "island": "島嶼",
+            "fjord": "峽灣"
+        },
+        "seed": "隨機種子",
+        "randomizeSeed": "隨機更換種子",
+        "densityExtreme": "極高",
+        "coreSize": "都市核心大小",
+        "coreSizes": {
+            "small": "小",
+            "medium": "中",
+            "large": "大",
+            "huge": "極大"
+        },
+        "options": "生成內容",
+        "includeRoads": "連帶道路",
+        "includeBuildings": "包含建築",
+        "selectBlank": "僅選空白地塊（{{count}}）",
+        "selectAll": "全選（{{count}}）",
+        "selectedSummary": "已選 {{count}} / {{total}} 個地塊",
+        "blankBadge": "空白",
+        "populatedBadge": "已有內容",
+        "generate": "生成所選地塊",
+        "continueGenerate": "續生成空白地塊",
+        "regenerate": "重新生成所選地塊",
+        "regenerateConfirm": "所選範圍包含已有內容的地塊，確定要替換這些地塊內的現有要素嗎？",
+        "noSelection": "請至少選擇一個地塊。",
+        "loadingPreview": "正在載入地塊預覽…"
     }
 }

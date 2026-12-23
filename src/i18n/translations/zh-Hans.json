@@ -221,5 +221,44 @@
         "imageTooBig": "图像太大，无法在您的浏览器中生成！",
         "confirm": "下载",
         "done": "图片已导出"
+    },
+    "worldGen": {
+        "title": "生成世界",
+        "openPanel": "前往生成世界…",
+        "openExpand": "扩展地块",
+        "intro": "选择需要生成的地块，基于随机种子自动构造地形水系，并可选择连带道路或建筑。二次扩展地块后可在此手动续生成。",
+        "style": "地形风格",
+        "styles": {
+            "plain": "平原",
+            "mountain": "山地",
+            "hills": "丘陵",
+            "coastal": "海滨",
+            "island": "岛屿",
+            "fjord": "峡湾"
+        },
+        "seed": "随机种子",
+        "randomizeSeed": "随机更换种子",
+        "densityExtreme": "极高",
+        "coreSize": "都市核心大小",
+        "coreSizes": {
+            "small": "小",
+            "medium": "中",
+            "large": "大",
+            "huge": "极大"
+        },
+        "options": "生成内容",
+        "includeRoads": "连带道路",
+        "includeBuildings": "包含建筑",
+        "selectBlank": "仅选空白地块（{{count}}）",
+        "selectAll": "全选（{{count}}）",
+        "selectedSummary": "已选 {{count}} / {{total}} 个地块",
+        "blankBadge": "空白",
+        "populatedBadge": "已有内容",
+        "generate": "生成所选地块",
+        "continueGenerate": "续生成空白地块",
+        "regenerate": "重新生成所选地块",
+        "regenerateConfirm": "所选范围包含已有内容的地块，确定要替换这些地块内的现有要素吗？",
+        "noSelection": "请至少选择一个地块。",
+        "loadingPreview": "正在加载地块预览…"
     }
 }
