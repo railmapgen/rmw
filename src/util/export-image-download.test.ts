@@ -1,3 +1,4 @@
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createProject } from '../core/model';
 import { download } from '../package-client';
@@ -7,10 +8,23 @@ vi.mock('../package-client', () => ({
     download: vi.fn(),
 }));
 
+vi.hoisted(() => {
+    const values = new Map<string, string>();
+    Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        value: {
+            getItem: (key: string) => values.get(key) ?? null,
+            setItem: (key: string, value: string) => values.set(key, value),
+            removeItem: (key: string) => values.delete(key),
+        },
+    });
+});
+
 describe('exportMapImage', () => {
     afterEach(() => {
         vi.mocked(download).mockReset();
         delete (window.parent as Window & { __TAURI__?: unknown }).__TAURI__;
+        vi.restoreAllMocks();
     });
 
     it('downloads an SVG blob directly when format is svg', async () => {
@@ -61,5 +75,26 @@ describe('exportMapImage', () => {
         expect(svgString).not.toContain('id="rmw_watermark"');
         expect(svgString).not.toContain('fill="#f8f6f0"');
         expect(download).not.toHaveBeenCalled();
+    });
+
+    it('detects Tauri through rmgRuntime when no override is provided', async () => {
+        const isTauriSpy = vi.spyOn(rmgRuntime, 'isTauri').mockReturnValue(true);
+        const invoke = vi.fn().mockResolvedValue(undefined);
+        (window.parent as Window & { __TAURI__?: { core: { invoke: typeof invoke } } }).__TAURI__ = {
+            core: { invoke },
+        };
+
+        await exportMapImage({
+            project: createProject('Runtime Desktop'),
+            format: 'png',
+            svgVersion: 2,
+            scale: 1000,
+            isTransparent: true,
+            isSystemFontsOnly: true,
+            includeWatermark: false,
+        });
+
+        expect(isTauriSpy).toHaveBeenCalledOnce();
+        expect(invoke).toHaveBeenCalledWith('render_image', expect.any(Object));
     });
 });

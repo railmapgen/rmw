@@ -1,6 +1,6 @@
+import rmgRuntime from '@railmapgen/rmg-runtime';
 import { projectExportName } from '../core/app-root';
 import type { Project } from '../core/model';
-import { checkIsTauri } from '../constants/server';
 import { download } from '../package-client';
 import { buildExportSvg, type SvgExportVersion } from '../render/export-image';
 import { getExportCanvasSize } from './export-canvas';
@@ -72,7 +72,7 @@ export async function exportMapImage({
     isSystemFontsOnly,
     includeWatermark,
     appName,
-    isTauri = checkIsTauri(),
+    isTauri = rmgRuntime.isTauri(),
 }: ExportMapImageParams): Promise<void> {
     const { svgString, bounds } = buildExportSvg(project, {
         svgVersion: format === 'svg' ? svgVersion : 2,
