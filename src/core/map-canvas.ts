@@ -410,30 +410,94 @@ export interface WheelGestureInput {
     deltaMode: number;
     ctrlKey: boolean;
     metaKey: boolean;
+    wheelDeltaX?: number;
+    wheelDeltaY?: number;
+    wheelDelta?: number;
+}
+
+export interface WheelGestureState {
+    lastKind: 'trackpad-pan' | 'wheel-zoom' | null;
+    lastAt: number;
 }
 
 export const TRACKPAD_PAN_LOCK_MS = 180;
+export const WHEEL_GESTURE_LOCK_MS = TRACKPAD_PAN_LOCK_MS;
 const MIN_VIEW_SCALE = 0.04;
 const MAX_VIEW_SCALE = 32;
 
 const normalizeWheelDelta = (delta: number, deltaMode: number) =>
     deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * 100 : delta;
 
+const getLegacyWheelDeltaY = (event: WheelGestureInput): number | undefined => {
+    if (typeof event.wheelDeltaY === 'number' && Number.isFinite(event.wheelDeltaY) && event.wheelDeltaY !== 0) {
+        return event.wheelDeltaY;
+    }
+    if (typeof event.wheelDelta === 'number' && Number.isFinite(event.wheelDelta) && event.wheelDelta !== 0) {
+        return event.wheelDelta;
+    }
+    return undefined;
+};
+
+const isMacMouseWheelFixedPointDelta = (deltaY: number): boolean => {
+    const absY = Math.abs(deltaY);
+    if (absY < 3.9 || Number.isInteger(deltaY)) return false;
+    // macOS encodes coarse mouse-wheel detents as 16.16 fixed-point ticks scaled by 40px
+    // (e.g. 0.1 -> 4.000244140625, 0.25 -> 10.0006103515625, 0.525 -> 21.00128173828125).
+    return Math.abs(deltaY - Math.round(deltaY)) < 0.02;
+};
+
 /**
  * Classifies wheel events across trackpad pinch-zoom (ctrl/meta + wheel),
- * trackpad two-finger pan (horizontal delta, fine pixel deltas, or within the
- * active pan lock window), and discrete mouse-wheel zoom.
+ * trackpad two-finger pan, and discrete mouse-wheel zoom across macOS, Windows,
+ * and Linux browsers.
  */
-export function classifyWheelGesture(event: WheelGestureInput, lastPanAt: number, now: number): WheelGestureKind {
+export function classifyWheelGesture(
+    event: WheelGestureInput,
+    state: WheelGestureState,
+    now: number
+): WheelGestureKind {
     if (event.ctrlKey || event.metaKey) return 'pinch-zoom';
-    if (event.deltaX !== 0) return 'trackpad-pan';
-    if (
-        event.deltaMode === 0 &&
-        (!Number.isInteger(event.deltaY) || (Math.abs(event.deltaY) > 0 && Math.abs(event.deltaY) < 40))
-    ) {
+    if (event.deltaMode !== 0) return 'wheel-zoom';
+    if (event.deltaX !== 0 || (typeof event.wheelDeltaX === 'number' && event.wheelDeltaX !== 0)) {
         return 'trackpad-pan';
     }
-    if (now - lastPanAt < TRACKPAD_PAN_LOCK_MS) return 'trackpad-pan';
+    if (state.lastKind && now - state.lastAt < WHEEL_GESTURE_LOCK_MS) {
+        return state.lastKind;
+    }
+
+    const absY = Math.abs(event.deltaY);
+    if (absY === 0) return 'wheel-zoom';
+
+    const wheelDeltaY = getLegacyWheelDeltaY(event);
+    if (wheelDeltaY !== undefined) {
+        // Discrete notched mouse wheels on Windows/Linux (including HiDPI/1-line settings)
+        // and many macOS mice report wheelDeltaY in exact multiples of 120.
+        if (wheelDeltaY % 120 === 0) return 'wheel-zoom';
+
+        // macOS Blink/WebKit trackpads report exact integer pixel deltas with
+        // wheelDeltaY === deltaY * -3 (120 / 40px per line step).
+        if (Number.isInteger(event.deltaY) && wheelDeltaY === event.deltaY * -3) {
+            return 'trackpad-pan';
+        }
+
+        // macOS Blink/WebKit notched mouse wheels report 16.16 fixed-point deltas
+        // (e.g. ±4.000244140625) with integer wheelDeltaY ≈ -3 * deltaY.
+        if (
+            !Number.isInteger(event.deltaY) &&
+            absY >= 3.9 &&
+            Math.abs(wheelDeltaY + event.deltaY * 3) / Math.abs(wheelDeltaY) < 0.005
+        ) {
+            return 'wheel-zoom';
+        }
+
+        // Windows Precision Touchpads and zoomed macOS trackpads emit small pixel
+        // deltas whose wheelDeltaY is not a multiple of 120.
+        if (absY < 40) return 'trackpad-pan';
+        return 'wheel-zoom';
+    }
+
+    if (isMacMouseWheelFixedPointDelta(event.deltaY)) return 'wheel-zoom';
+    if (absY < 40) return 'trackpad-pan';
     return 'wheel-zoom';
 }
 

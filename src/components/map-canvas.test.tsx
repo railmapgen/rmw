@@ -2422,6 +2422,42 @@ describe('touchpad and touchscreen gestures', () => {
         expect(wheeled.scale).toBeCloseTo(initial.scale * Math.exp(100 * 0.0015));
     });
 
+    it('zooms on macOS mouse wheel fixed-point deltas and Windows HiDPI 120-unit mouse wheels', () => {
+        const onView = vi.fn<(view: Project['view']) => void>();
+        const c = setup({ onView });
+        const initial = { ...c.project.view };
+
+        const macWheel = new WheelEvent('wheel', {
+            bubbles: true,
+            cancelable: true,
+            clientX: 400,
+            clientY: 300,
+            deltaX: 0,
+            deltaY: -4.000244140625,
+            deltaMode: 0,
+        });
+        Object.defineProperty(macWheel, 'wheelDeltaY', { value: 12 });
+        fireEvent(c.host, macWheel);
+        const afterMac = onView.mock.lastCall![0];
+        expect(afterMac.scale).toBeCloseTo(initial.scale * Math.exp(4.000244140625 * 0.0015));
+
+        act(() => vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0](16));
+        const winWheel = new WheelEvent('wheel', {
+            bubbles: true,
+            cancelable: true,
+            clientX: 400,
+            clientY: 300,
+            deltaX: 0,
+            deltaY: -33.33333206176758,
+            deltaMode: 0,
+        });
+        Object.defineProperty(winWheel, 'wheelDeltaY', { value: 120 });
+        fireEvent(c.host, winWheel);
+        act(() => vi.mocked(requestAnimationFrame).mock.calls.at(-1)?.[0](32));
+        const afterWin = onView.mock.lastCall![0];
+        expect(afterWin.scale).toBeCloseTo(afterMac.scale * Math.exp(33.33333206176758 * 0.0015));
+    });
+
     it('hands off seamlessly from two-finger pinch to one-finger pan when lifting one finger', () => {
         const onView = vi.fn<(view: Project['view']) => void>();
         const c = setup({ tool: 'road', onView });

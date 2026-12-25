@@ -58,6 +58,7 @@ import {
     simplifyFreehandDraft,
     snapLineContinuation,
     type CanvasSnapResult,
+    type WheelGestureState,
     type Draft,
 } from '../core/map-canvas';
 import { insertCanvasNode, removeCanvasNode } from '../core/map-canvas-nodes';
@@ -198,7 +199,7 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
         pendingWheelView = useRef<View | null>(null),
         pinchRaf = useRef<number | undefined>(undefined),
         pendingPinchView = useRef<View | null>(null),
-        lastPanAtRef = useRef(0);
+        wheelGestureRef = useRef<WheelGestureState>({ lastKind: null, lastAt: -Infinity });
     const keyboardView = useRef(activeView);
     const viewRef = useRef(activeView);
     const sizeRef = useRef(size);
@@ -1380,11 +1381,13 @@ export const MapCanvas = forwardRef<CanvasActions, Props>(function MapCanvas(pro
     }
     useEffect(() => {
         const element = host.current!;
-        const wheel = (e: WheelEvent) => {
+        const wheel = (e: WheelEvent & { wheelDelta?: number; wheelDeltaX?: number; wheelDeltaY?: number }) => {
             e.preventDefault();
+            if (e.deltaX === 0 && e.deltaY === 0) return;
             const now = performance.now();
-            const gesture = classifyWheelGesture(e, lastPanAtRef.current, now);
-            if (gesture === 'trackpad-pan') lastPanAtRef.current = now;
+            const gesture = classifyWheelGesture(e, wheelGestureRef.current, now);
+            wheelGestureRef.current =
+                gesture === 'pinch-zoom' ? { lastKind: null, lastAt: -Infinity } : { lastKind: gesture, lastAt: now };
             const next = applyWheelGesture(viewRef.current, gesture, e, pointer(e), sizeRef.current);
             viewRef.current = next;
             keyboardView.current = next;
